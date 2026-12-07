@@ -1,6 +1,6 @@
 {
   "name": "postplant",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "productName": "Postplant",
   "description": "Overlay pós-jogo para Valorant: compara suas stats com jogadores da mesma função e elo.",
   "main": "main.js",
