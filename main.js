@@ -307,7 +307,7 @@ function createWindow() {
     skipTaskbar: true,
     resizable: true,
     show: false,
-    backgroundColor: '#0f1923',
+    backgroundColor: '#111418',
     webPreferences: {
       preload: path.join(ROOT, 'preload.js'),
       contextIsolation: true,
