@@ -244,26 +244,26 @@ const METRICS = [
   ['util', 'Habilidades/round', 1, true]
 ];
 
-// Regras de dica: gap > 0 = pior que a referência (proporcional). Mostra as maiores.
+// Regras de dica. Quando aparecem: ver TIP_MIN_SD em compare().
 // ref = quem serve de comparação (ex.: "iniciadores do seu elo"). roles = só vale pra essas funções.
 const RULES = [
-  { key: 'hs', min: 0.12, tip: (m, l, ref) =>
+  { key: 'hs', tip: (m, l, ref) =>
     `Mira: HS% de ${m.toFixed(0)}% contra ${l.toFixed(0)}% de ${ref}. Deixe a mira na altura da cabeça enquanto anda e corte o spray longo (rajadas de 2-3 balas).` },
-  { key: 'fk', min: 0.2, roles: ['Duelista'], tip: (m, l, ref) =>
+  { key: 'fk', roles: ['Duelista'], tip: (m, l, ref) =>
     `Como duelista, você abre pouco o round: ${m.toFixed(1)} first kills por partida contra ${l.toFixed(1)} de ${ref}. Entre primeiro usando sua habilidade de entrada e peça flash/drone do iniciador.` },
-  { key: 'fd', min: 0.2, tip: (m, l, ref) =>
+  { key: 'fd', tip: (m, l, ref) =>
     `Você morre primeiro no round mais que a média (${m.toFixed(1)} por partida, contra ${l.toFixed(1)} de ${ref}). Evite peek seco sem informação ou habilidade, e não fique sozinho longe do time no início do round.` },
-  { key: 'ast', min: 0.2, roles: ['Iniciador', 'Controlador'], tip: (m, l, ref) =>
+  { key: 'ast', roles: ['Iniciador', 'Controlador'], tip: (m, l, ref) =>
     `Poucas assistências: ${m.toFixed(1)} por partida contra ${l.toFixed(1)} de ${ref}. Sua habilidade tem que virar abate do time: solte flash, drone ou smoke junto com a entrada do aliado, não sozinho.` },
-  { key: 'untraded', min: 0.1, tip: (m, l, ref) =>
+  { key: 'untraded', tip: (m, l, ref) =>
     `${m.toFixed(0)}% das suas mortes não foram trocadas (${l.toFixed(0)}% em ${ref}). Você está morrendo longe dos aliados: jogue perto de alguém que consiga trocar.` },
-  { key: 'kast', min: 0.08, tip: (m, l, ref) =>
+  { key: 'kast', tip: (m, l, ref) =>
     `KAST de ${m.toFixed(0)}% (${l.toFixed(0)}% em ${ref}). Em muitos rounds você não abateu, não deu assistência, não sobreviveu e não foi trocado. Às vezes segurar a vida e jogar o pós-plant vale mais que buscar o abate.` },
-  { key: 'dtr', min: 0.12, tip: (m, l, ref) =>
+  { key: 'dtr', tip: (m, l, ref) =>
     `Você toma ${m.toFixed(0)} de dano por round (${l.toFixed(0)} em ${ref}). Está se expondo demais: peek curto, troque de ângulo depois de atirar.` },
-  { key: 'util', min: 0.3, tip: (m, l, ref) =>
+  { key: 'util', tip: (m, l, ref) =>
     `Usa ${m.toFixed(1)} habilidades por round (${l.toFixed(1)} em ${ref}). Habilidade parada não ajuda: use pra tirar informação ou limpar canto antes de entrar.` },
-  { key: 'adr', min: 0.15, tip: (m, l, ref) =>
+  { key: 'adr', tip: (m, l, ref) =>
     `ADR de ${m.toFixed(0)} (${l.toFixed(0)} em ${ref}): você causa pouco dano por round. Procure duelos com vantagem (com habilidade, trocando com aliado) em vez de esperar o round acontecer.` }
 ];
 const WORSE_IF_HIGHER = new Set(['fd', 'untraded', 'dtr']);
@@ -292,8 +292,21 @@ function baselineFor(role, tierId, pool) {
   return tries.find((t) => t.samples.length >= MIN_SAMPLES) || { label: 'jogadores dos seus lobbies', samples: pool };
 }
 
-// mine/ref: médias; pool: amostras pra calcular o "melhor que X%"; role: libera dicas específicas
-function compare(mine, ref, pool, refLabel, role) {
+// Dica aparece quando você está pior que a referência em pelo menos X desvios-padrão dos
+// jogadores comparados. Medir em desvio-padrão deixa as métricas na mesma escala: HS% varia
+// muito de jogador pra jogador (12 pontos), mortes sem troca quase nada (9 pontos), então
+// "10% abaixo" significa coisas bem diferentes em cada uma.
+// Média de várias partidas oscila pouco: 0.35 já é diferença real. Uma partida só oscila
+// muito: só avisa com 0.6.
+const TIP_MIN_SD = { overview: 0.35, match: 0.6 };
+const sdOf = (xs) => {
+  const m = avg(xs);
+  return Math.sqrt(avg(xs.map((x) => (x - m) ** 2)));
+};
+
+// mine/ref: médias; pool: amostras pra calcular o "melhor que X%" e o desvio-padrão;
+// role: libera dicas específicas; minSd: ver TIP_MIN_SD
+function compare(mine, ref, pool, refLabel, role, minSd = TIP_MIN_SD.overview) {
   const rows = METRICS.map(([key, label, dec, higherBetter]) => {
     const diff = mine[key] - ref[key];
     const better = Math.abs(diff) < 1e-9 ? 0 : (diff > 0) === higherBetter ? 1 : -1;
@@ -302,14 +315,15 @@ function compare(mine, ref, pool, refLabel, role) {
     return { key, label, me: +mine[key].toFixed(dec), ref: +ref[key].toFixed(dec), pct, better };
   });
 
-  const tips = RULES.filter((r) => !r.roles || r.roles.includes(role)).map((r) => {
+  // pouca gente pra comparar: o desvio-padrão não é confiável, sem dicas
+  const tips = pool.length < MIN_SAMPLES ? [] : RULES.filter((r) => !r.roles || r.roles.includes(role)).map((r) => {
     const m = mine[r.key];
     const l = ref[r.key];
-    const base = Math.max(Math.abs(l), 0.5);
-    const gap = WORSE_IF_HIGHER.has(r.key) ? (m - l) / base : (l - m) / base;
+    const sd = Math.max(sdOf(pool.map((s) => s[r.key])), 1e-6);
+    const gap = (WORSE_IF_HIGHER.has(r.key) ? m - l : l - m) / sd;
     return { r, m, l, gap };
   })
-    .filter((g) => g.gap >= g.r.min)
+    .filter((g) => g.gap >= minSd)
     .sort((a, b) => b.gap - a.gap)
     .slice(0, 3)
     .map((g) => g.r.tip(g.m, g.l, refLabel));
@@ -960,7 +974,7 @@ function analyze(match, riotId, context) {
   const tierId = context ? context.myTierId : s.tier.id;
   const base = baselineFor(s.role, tierId, pool);
   const lobby = [...s.stats.values()];
-  const cmp = compare(s, meanOf(base.samples), base.samples, base.label, s.role);
+  const cmp = compare(s, meanOf(base.samples), base.samples, base.label, s.role, TIP_MIN_SD.match);
   for (const row of cmp.rows) {
     const [, , , higherBetter] = METRICS.find((m) => m[0] === row.key);
     const sorted = [...lobby].sort((a, b) => (higherBetter ? b[row.key] - a[row.key] : a[row.key] - b[row.key]));

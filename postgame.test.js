@@ -125,6 +125,13 @@ const neHs = ne.rows.find((x) => x.key === 'hs');
 assert.deepStrictEqual([neHs.me, neHs.cur, neHs.next], [15, 20, 30]);
 assert.ok(ne.focus.some((t) => t.startsWith('HS%: você 15%')));
 assert.ok(ov([{ ...hn[0], others: hn[0].others.slice(0, 8) }]).nextElo.missing); // sem Diamante
+// dicas por desvio-padrão: base com HS% 20 e 30 (média 25, desvio 5). 15 = 2 desvios abaixo: dica;
+// 24 = 0.2 desvio: sem dica
+const hsTip = (hs) => ov([{ ...hn[0], mine: { ...hn[0].mine, hs }, others: [...Array(8).fill(other(17, 20)), ...Array(8).fill(other(17, 30))] }])
+  .tips.some((x) => x.startsWith('Mira'));
+assert.strictEqual(hsTip(15), true);
+assert.strictEqual(hsTip(24), false);
+
 // notificação: título com resultado, meta só se a partida é depois do início dela, só a 1ª frase da dica
 const { notifyText } = require('./postgame');
 const lastN = { map: 'Bind', agent: 'Sova', kda: '20/12/5', won: true, score: '13-9', startedAt: '2031-01-02T00:00:00Z',
