@@ -885,7 +885,7 @@
     state.detector = res.detector;
     renderFooter();
     closeSettings();
-    if (res.accountChanged) flash('Conta trocada. O histórico da anterior ficou em data/history.old.json.');
+    if (res.accountChanged) flash('Conta trocada. O histórico da anterior ficou em history.old.json.');
     refreshStats();
   });
 

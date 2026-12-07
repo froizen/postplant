@@ -6,11 +6,31 @@ const { createStore } = require('./store');
 const postgame = require('./postgame');
 
 const ROOT = __dirname;
-const DATA_DIR = process.env.VL_DATA_DIR || path.join(ROOT, 'data'); // override só pra testes
+// %APPDATA%Postplant: o app instalado não pode gravar na pasta do programa. VL_DATA_DIR: só pra testes.
+const DATA_DIR = process.env.VL_DATA_DIR || app.getPath('userData');
+migrateData();
 const store = createStore(DATA_DIR);
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const GOAL_FILE = path.join(DATA_DIR, 'goal.json');
 let lastHistory = [];
+
+// Copia (não move) o que estava na pasta do projeto, só se ainda não existir aqui.
+// lineups.json vem junto com o app e serve de semente.
+function migrateData() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const old = path.join(ROOT, 'data');
+  const files = [[path.join(old, 'lineups.json'), 'lineups.json']];
+  if (!process.env.VL_DATA_DIR) {
+    files.push([path.join(ROOT, 'config.json'), 'config.json'], [path.join(old, 'img'), 'img'],
+      ...['history.json', 'goal.json', 'maps-cache.json', 'history.old.json', 'goal.old.json']
+        .map((f) => [path.join(old, f), f]));
+  }
+  for (const [from, to] of files) {
+    const dest = path.join(DATA_DIR, to);
+    if (fs.existsSync(dest) || !fs.existsSync(from)) continue;
+    try { fs.cpSync(from, dest, { recursive: true }); } catch { /* segue sem esse arquivo */ }
+  }
+}
 
 function loadGoal() {
   try { return postgame.validateGoal(JSON.parse(fs.readFileSync(GOAL_FILE, 'utf8'))); } catch { return null; }
@@ -110,7 +130,7 @@ function loadConfig() {
   const errors = [];
   let cfg = { ...DEFAULT_CONFIG };
   try {
-    cfg = { ...cfg, ...JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8')) };
+    cfg = { ...cfg, ...JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8')) };
   } catch (e) {
     if (e.code !== 'ENOENT') errors.push(`config.json: ${e.message}`); // sem arquivo: a tela ⚙ cria
   }
@@ -137,11 +157,11 @@ function loadAll() {
 }
 
 // ---------- configurações (tela ⚙) ----------
-const CONFIG_FILE = path.join(ROOT, 'config.json');
+const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const RIOT_ID_RE = /^[^#]{1,32}#[^#s]{1,8}$/;
 
 function startDetector() {
-  detector = new Detector({ debug: !!config.debug, logFile: path.join(ROOT, 'detector.log') });
+  detector = new Detector({ debug: !!config.debug, logFile: path.join(DATA_DIR, 'detector.log') });
   detector.on('change', onDetectorChange);
   if (isDemoRun()) detector.startDemo();
   else detector.start();

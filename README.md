@@ -5,7 +5,7 @@ Janelinha sempre no topo que mostra suas estatísticas de competitiva comparadas
 ## Como rodar (Windows)
 
 1. Instale o [Node.js](https://nodejs.org) (versão LTS).
-2. Na primeira vez o app abre nas configurações (⚙): preencha seu Riot ID (`Nome#TAG`) e a chave da API (grátis em https://api.henrikdev.xyz/dashboard/, tipo Standard). O ⚙ também troca o atalho e liga/desliga a detecção do fim da partida. Trocar de conta guarda o histórico anterior em `data/history.old.json`.
+2. Na primeira vez o app abre nas configurações (⚙): preencha seu Riot ID (`Nome#TAG`) e a chave da API (grátis em https://api.henrikdev.xyz/dashboard/, tipo Standard). O ⚙ também troca o atalho e liga/desliga a detecção do fim da partida. Trocar de conta guarda o histórico anterior em `history.old.json`.
 3. Num terminal nesta pasta:
    ```
    npm install
@@ -13,6 +13,8 @@ Janelinha sempre no topo que mostra suas estatísticas de competitiva comparadas
    ```
 
 A janela abre direto nas estatísticas e só some com **F8** (mostra/esconde) ou **–**. No Valorant, use **Janela sem bordas** (em tela cheia exclusiva nada aparece por cima).
+
+Seus dados (configurações com a chave, histórico, meta, lineups) ficam em `%APPDATA%\Postplant`. Na primeira vez, o app copia pra lá o que estava em `config.json` e `data/` na pasta do projeto (os originais continuam onde estavam).
 
 Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Última partida* abre sozinha).
 
@@ -22,11 +24,11 @@ Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Últim
 - **Última:** a mesma comparação pra última partida, mais sua posição entre os 10 do lobby.
 - **Evolução:** gráfico das últimas 20 partidas (ACS, HS%, KAST%, K/D, ADR, first deaths) com a média da sua função e elo tracejada; diz se as últimas 5 melhoraram ou pioraram em relação às anteriores (mudança menor que 10% = estável). Passe o mouse num ponto pra ver a partida.
 - **Mapas:** vitórias, ACS, K/D e HS% por mapa e por agente, com o melhor e o pior (só com 3+ partidas).
-- **Mortes:** suas mortes desenhadas no minimapa de cada mapa, com filtro de ataque/defesa. Passe o mouse num ponto pra ver de onde veio o tiro, a região, o tempo no round e a arma. Lista as regiões onde você mais morre e avisa se uma região concentra 25%+ das mortes num lado, ou se 35%+ das mortes são nos primeiros 20 s (só com 2+ partidas no mapa). Minimapas e nomes de regiões vêm de valorant-api.com (cópia em `data/maps-cache.json`).
+- **Mortes:** suas mortes desenhadas no minimapa de cada mapa, com filtro de ataque/defesa. Passe o mouse num ponto pra ver de onde veio o tiro, a região, o tempo no round e a arma. Lista as regiões onde você mais morre e avisa se uma região concentra 25%+ das mortes num lado, ou se 35%+ das mortes são nos primeiros 20 s (só com 2+ partidas no mapa). Minimapas e nomes de regiões vêm de valorant-api.com (cópia em `maps-cache.json`).
 - **Duelos:** em todas as partidas guardadas, contra a mesma função e elo: duelos de abertura vencidos (primeiro abate do round), % de rounds em que você está na abertura, trade kills, clutch 1v1 e 1v2+ (você foi o último vivo do time; conta pros dois times) e multikills (2K, 3K, 4K+ACE). Dicas quando você perde aberturas, entra primeiro demais sem ser duelista, troca pouco ou perde clutches (só com amostra mínima).
 - **Economia:** em todas as partidas guardadas, contra a mesma função e elo. Cada round é eco (menos de 1500 em equipamento), meia (até 3300) ou completa (3300+); pistols (rounds 1 e 13) ficam à parte. Mostra quanto você compra fora do time, abates por round em cada tipo de compra, dano por round com compra completa, pistols, anti-ecos e forces vencidos pelo seu time, como você distribui as compras e seu rendimento por arma. Dicas quando você compra fora de sincronia, rende pouco em compra completa ou meia, o time perde anti-ecos, ou uma das rifles (Vandal/Phantom) rende bem mais que a outra.
-- **Meta:** escolha uma métrica pra treinar (HS%, ACS, KAST%, K/D, ADR, first deaths, mortes sem troca, trade kills) e um alvo. O app sugere a métrica em que você está mais abaixo da sua função e elo, com a média deles como alvo. Mostra o ponto de partida (10 partidas antes), a média desde o início, a última partida, quantas bateram o alvo, o gráfico e como treinar. A meta é batida quando a média das últimas 5 partidas chega no alvo. A aba *Última* mostra se a partida bateu a meta. Salva em `data/goal.json`.
-- As partidas ficam em `data/history.json` (até 500). Dos outros jogadores só guarda função, agente, rank e números, sem nome nem ID.
+- **Meta:** escolha uma métrica pra treinar (HS%, ACS, KAST%, K/D, ADR, first deaths, mortes sem troca, trade kills) e um alvo. O app sugere a métrica em que você está mais abaixo da sua função e elo, com a média deles como alvo. Mostra o ponto de partida (10 partidas antes), a média desde o início, a última partida, quantas bateram o alvo, o gráfico e como treinar. A meta é batida quando a média das últimas 5 partidas chega no alvo. A aba *Última* mostra se a partida bateu a meta. Salva em `goal.json`.
+- As partidas ficam em `history.json` (até 500). Dos outros jogadores só guarda função, agente, rank e números, sem nome nem ID.
 - Métricas: ACS, K/D, ADR, HS%, KAST, first kills, first deaths, assistências, mortes sem troca (o assassino não morreu em até 5 s), habilidades por round.
 - **Função conta:** cada partida é comparada com quem jogou a mesma função (duelista, iniciador, controlador, sentinela). Algumas dicas só valem pra uma função (first kills pra duelista; assistências pra iniciador e controlador). Com menos de 8 jogadores pra comparar, o app afrouxa o critério (mesma função de qualquer elo, depois só o elo) e mostra contra quem comparou.
 - Quando uma partida acaba, o app busca ela (a API leva alguns minutos; tenta a cada 30 s por até 10 min) e mostra a janela. **↻** atualiza na hora.
@@ -34,7 +36,7 @@ Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Últim
 
 ## Detecção do fim da partida
 
-O app lê, só leitura, a API local do Riot Client no seu PC pra saber quando a partida acaba. Ela **não é oficial**: um patch pode quebrar, e a Riot não garante que esse uso seja permitido. Com `"mode": "manual"` ele não toca no Riot Client (aí use o ↻). Com `"debug": true`, grava `detector.log`.
+O app lê, só leitura, a API local do Riot Client no seu PC pra saber quando a partida acaba. Ela **não é oficial**: um patch pode quebrar, e a Riot não garante que esse uso seja permitido. Com `"mode": "manual"` ele não toca no Riot Client (aí use o ↻). Com `"debug": true`, grava `detector.log` na pasta de dados.
 
 ## Limites
 
