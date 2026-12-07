@@ -1,0 +1,210 @@
+{
+  "_ajuda": "Ajuste 'inRotation' conforme a rotação atual. Cada mapa em agents.<Agente> é uma lista de lineups. Você pode editar pelo próprio app (botão +, ✎, ✓, 🗑) ou aqui no arquivo. Campos: title, site (A/B/C/Mid), side (ataque/defesa), ability (recon/shock/drone/ult/smoke/setup/outro), spot, aim, throw, notes, sources (lista de URLs), verified (true/false), image (caminho relativo em data/img). O campo 'id' é criado sozinho.",
+  "maps": [
+    {
+      "id": "ascent",
+      "name": "Ascent",
+      "inRotation": true
+    },
+    {
+      "id": "breeze",
+      "name": "Breeze",
+      "inRotation": true
+    },
+    {
+      "id": "fracture",
+      "name": "Fracture",
+      "inRotation": true
+    },
+    {
+      "id": "haven",
+      "name": "Haven",
+      "inRotation": true
+    },
+    {
+      "id": "lotus",
+      "name": "Lotus",
+      "inRotation": true
+    },
+    {
+      "id": "pearl",
+      "name": "Pearl",
+      "inRotation": true
+    },
+    {
+      "id": "split",
+      "name": "Split",
+      "inRotation": true
+    },
+    {
+      "id": "abyss",
+      "name": "Abyss",
+      "inRotation": false
+    },
+    {
+      "id": "bind",
+      "name": "Bind",
+      "inRotation": false
+    },
+    {
+      "id": "corrode",
+      "name": "Corrode",
+      "inRotation": false
+    },
+    {
+      "id": "icebox",
+      "name": "Icebox",
+      "inRotation": false
+    },
+    {
+      "id": "sunset",
+      "name": "Sunset",
+      "inRotation": false
+    }
+  ],
+  "agents": {
+    "Sova": {
+      "ascent": [
+        {
+          "title": "Recon do A Lobby pro site A",
+          "site": "A",
+          "side": "ataque",
+          "ability": "recon",
+          "spot": "Canto formado pelas caixas no A Lobby.",
+          "aim": "Ponta de baixo da explosão (rift) no céu, ou o ponto onde duas linhas brancas se cruzam acima do A Heaven.",
+          "throw": "Sem rebater. Meia carga (uma fonte) ou 1 barra (outra).",
+          "notes": "Cai acima do generator e revela boa parte do site. As fontes divergem na carga. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://dotesports.com/valorant/news/best-sova-line-ups-on-ascent-in-valorant-where-to-use-recon-bolt-and-shock-dart",
+            "https://theglobalgaming.com/valorant/best-sova-lineups-ascent"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2cicg8a"
+        },
+        {
+          "title": "Shock do A Main no default plant (pós-plant)",
+          "site": "A",
+          "side": "ataque",
+          "ability": "shock",
+          "spot": "A Main, junto ao lado esquerdo da passagem da parede (ou alinhado com a porta roxa, olhando pro céu).",
+          "aim": "Borda esquerda do arco do outro lado da parede; alternativa: centrar a mira entre duas pontas de borda.",
+          "throw": "Carga mínima (cerca de 1/3 de barra), com 1 rebatida numa versão e sem rebater na outra.",
+          "notes": "Cai no spike plantado à esquerda do generator e atrapalha o defuse. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://dotesports.com/valorant/news/best-sova-line-ups-on-ascent-in-valorant-where-to-use-recon-bolt-and-shock-dart",
+            "https://theglobalgaming.com/valorant/best-sova-lineups-ascent"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2ci65rx"
+        },
+        {
+          "title": "Shock do A Lobby no default plant (pós-plant)",
+          "site": "A",
+          "side": "ataque",
+          "ability": "shock",
+          "spot": "Atrás das caixas no A Lobby, perto da caixa verde.",
+          "aim": "Meio da parede que leva ao A Main, seguindo a linha do rift até a borda da nuvem do lado oposto (ou na ponta de uma nuvem).",
+          "throw": "Sem rebater. Carga base numa fonte e cheia na outra. Uma fonte sugere um segundo dardo, pulando.",
+          "notes": "Atinge quem está defusando o default do A e atrasa o defuse. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://earlygame.com/valorant/best-sova-shock-dart-lineups-ascent",
+            "https://www.oneesports.gg/valorant/best-valorant-sova-lineups-ascent/"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2ciyuup"
+        },
+        {
+          "title": "Recon do B Main pro Market (girafa)",
+          "site": "B",
+          "side": "ataque",
+          "ability": "recon",
+          "spot": "Canto esquerdo da entrada do B Main.",
+          "aim": "Canto do retângulo branco com a imagem da girafa (olho/banner da girafa).",
+          "throw": "Carga varia entre fontes: meia, 1 barra ou cheia. Teste até pegar o ponto.",
+          "notes": "Revela o Market, o botão da porta e os cantos do B durante o rush. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://dotesports.com/valorant/news/best-sova-line-ups-on-ascent-in-valorant-where-to-use-recon-bolt-and-shock-dart",
+            "https://www.oneesports.gg/valorant/best-valorant-sova-lineups-ascent/",
+            "https://theglobalgaming.com/valorant/best-sova-lineups-ascent"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2cikc5g"
+        },
+        {
+          "title": "Recon do A Heaven pro A Lobby",
+          "site": "A",
+          "side": "defesa",
+          "ability": "recon",
+          "spot": "Lado direito do A Heaven, ou no canto atrás da caixa grande.",
+          "aim": "Canto de um prédio distante (uma fonte); a outra usa duas barras de rebatida ao lado da porta do A Short.",
+          "throw": "Meia carga numa fonte, duas barras na outra.",
+          "notes": "Info cedo: mostra se há inimigos no A Lobby, no A Short ou em cima do Mid. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://dotesports.com/valorant/news/best-sova-line-ups-on-ascent-in-valorant-where-to-use-recon-bolt-and-shock-dart",
+            "https://www.oneesports.gg/valorant/best-valorant-sova-lineups-ascent/"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2ci14rt"
+        },
+        {
+          "title": "Shock do A Heaven no default plant",
+          "site": "A",
+          "side": "defesa",
+          "ability": "shock",
+          "spot": "Canto do A Heaven (agachado quando ouvir o plant) ou topo da escada do Heaven, perto do andaime.",
+          "aim": "Canto abaixo da barra de aço; alternativa: ponta de uma nuvem acima do andaime.",
+          "throw": "1 barra (uma fonte) ou carga base sem rebater (outra).",
+          "notes": "Pega o planter no default do A. Um segundo dardo pode matar o carregador do spike. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://theglobalgaming.com/valorant/best-sova-lineups-ascent",
+            "https://earlygame.com/valorant/best-sova-shock-dart-lineups-ascent"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2cidg8y"
+        },
+        {
+          "title": "Recon do CT pro Mid",
+          "site": "Mid",
+          "side": "defesa",
+          "ability": "recon",
+          "spot": "Canto esquerdo da área do CT.",
+          "aim": "Torre do relógio entre duas bordas do céu.",
+          "throw": "1 barra, sem rebater.",
+          "notes": "Info de quem roda do A pro Mid pela porta do Market. Só uma fonte. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://www.oneesports.gg/valorant/best-valorant-sova-lineups-ascent/"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2cis6ht"
+        },
+        {
+          "title": "Recon de retake no B (duas variantes)",
+          "site": "B",
+          "side": "defesa",
+          "ability": "recon",
+          "spot": "Variante 1: pé da estátua do leão perto do spawn defensor. Variante 2: não informado.",
+          "aim": "Variante 1: toque rápido mirando o prédio alto de tijolos vermelhos atrás do Boat House. Variante 2: topo da árvore.",
+          "throw": "Variante 1: toque. Variante 2: carga cheia.",
+          "notes": "Escaneia quase todo o site (a variante do leão não pega o Boat House; a da árvore não pega o fundo). Duas fontes, spots diferentes. Rascunho de guias de 2021–2024: confirme no treino, o mapa pode ter mudado.",
+          "sources": [
+            "https://dotesports.com/valorant/news/best-sova-line-ups-on-ascent-in-valorant-where-to-use-recon-bolt-and-shock-dart",
+            "https://theglobalgaming.com/valorant/best-sova-lineups-ascent"
+          ],
+          "verified": false,
+          "id": "sova-ascent-mwxyq2cii682"
+        }
+      ],
+      "breeze": [],
+      "fracture": [],
+      "haven": [],
+      "lotus": [],
+      "pearl": [],
+      "split": [],
+      "abyss": [],
+      "bind": [],
+      "corrode": [],
+      "icebox": [],
+      "sunset": []
+    }
+  }
+}

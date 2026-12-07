@@ -1,0 +1,48 @@
+# Postplant — stats pós-jogo para Valorant
+
+Janelinha sempre no topo que mostra suas estatísticas de competitiva comparadas com **jogadores da mesma função e do mesmo elo**, e diz o que melhorar.
+
+## Como rodar (Windows)
+
+1. Instale o [Node.js](https://nodejs.org) (versão LTS).
+2. Copie `config.example.json` para `config.json` e preencha `henrikKey` (chave grátis em https://api.henrikdev.xyz/dashboard/, tipo Standard) e `riotId` (`Nome#TAG`).
+3. Num terminal nesta pasta:
+   ```
+   npm install
+   npm start
+   ```
+
+A janela abre direto nas estatísticas e só some com **F8** (mostra/esconde) ou **–**. No Valorant, use **Janela sem bordas** (em tela cheia exclusiva nada aparece por cima).
+
+Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Última partida* abre sozinha).
+
+## O que aparece
+
+- **Geral:** sua média nas últimas 10 competitivas contra jogadores da mesma função e elo (até 2 divisões acima ou abaixo) que estavam nessas partidas. Coluna *Melhor que* = em quantos % desses jogadores você foi melhor. Até 3 dicas do que melhorar e seus pontos fortes.
+- **Última:** a mesma comparação pra última partida, mais sua posição entre os 10 do lobby.
+- **Evolução:** gráfico das últimas 20 partidas (ACS, HS%, KAST%, K/D, ADR, first deaths) com a média da sua função e elo tracejada; diz se as últimas 5 melhoraram ou pioraram em relação às anteriores (mudança menor que 10% = estável). Passe o mouse num ponto pra ver a partida.
+- **Mapas:** vitórias, ACS, K/D e HS% por mapa e por agente, com o melhor e o pior (só com 3+ partidas).
+- **Mortes:** suas mortes desenhadas no minimapa de cada mapa, com filtro de ataque/defesa. Passe o mouse num ponto pra ver de onde veio o tiro, a região, o tempo no round e a arma. Lista as regiões onde você mais morre e avisa se uma região concentra 25%+ das mortes num lado, ou se 35%+ das mortes são nos primeiros 20 s (só com 2+ partidas no mapa). Minimapas e nomes de regiões vêm de valorant-api.com (cópia em `data/maps-cache.json`).
+- **Duelos:** em todas as partidas guardadas, contra a mesma função e elo: duelos de abertura vencidos (primeiro abate do round), % de rounds em que você está na abertura, trade kills, clutch 1v1 e 1v2+ (você foi o último vivo do time; conta pros dois times) e multikills (2K, 3K, 4K+ACE). Dicas quando você perde aberturas, entra primeiro demais sem ser duelista, troca pouco ou perde clutches (só com amostra mínima).
+- **Economia:** em todas as partidas guardadas, contra a mesma função e elo. Cada round é eco (menos de 1500 em equipamento), meia (até 3300) ou completa (3300+); pistols (rounds 1 e 13) ficam à parte. Mostra quanto você compra fora do time, abates por round em cada tipo de compra, dano por round com compra completa, pistols, anti-ecos e forces vencidos pelo seu time, como você distribui as compras e seu rendimento por arma. Dicas quando você compra fora de sincronia, rende pouco em compra completa ou meia, o time perde anti-ecos, ou uma das rifles (Vandal/Phantom) rende bem mais que a outra.
+- **Meta:** escolha uma métrica pra treinar (HS%, ACS, KAST%, K/D, ADR, first deaths, mortes sem troca, trade kills) e um alvo. O app sugere a métrica em que você está mais abaixo da sua função e elo, com a média deles como alvo. Mostra o ponto de partida (10 partidas antes), a média desde o início, a última partida, quantas bateram o alvo, o gráfico e como treinar. A meta é batida quando a média das últimas 5 partidas chega no alvo. A aba *Última* mostra se a partida bateu a meta. Salva em `data/goal.json`.
+- As partidas ficam em `data/history.json` (até 500). Dos outros jogadores só guarda função, agente, rank e números, sem nome nem ID.
+- Métricas: ACS, K/D, ADR, HS%, KAST, first kills, first deaths, assistências, mortes sem troca (o assassino não morreu em até 5 s), habilidades por round.
+- **Função conta:** cada partida é comparada com quem jogou a mesma função (duelista, iniciador, controlador, sentinela). Algumas dicas só valem pra uma função (first kills pra duelista; assistências pra iniciador e controlador). Com menos de 8 jogadores pra comparar, o app afrouxa o critério (mesma função de qualquer elo, depois só o elo) e mostra contra quem comparou.
+- Quando uma partida acaba, o app busca ela (a API leva alguns minutos; tenta a cada 30 s por até 10 min) e mostra a janela. **↻** atualiza na hora.
+- Teste da análise: `node postgame.test.js`.
+
+## Detecção do fim da partida
+
+O app lê, só leitura, a API local do Riot Client no seu PC pra saber quando a partida acaba. Ela **não é oficial**: um patch pode quebrar, e a Riot não garante que esse uso seja permitido. Com `"mode": "manual"` ele não toca no Riot Client (aí use o ↻). Com `"debug": true`, grava `detector.log`.
+
+## Limites
+
+- Só competitiva no PC. Até 10 partidas (limite da API por chamada).
+- A comparação usa só os jogadores das suas partidas: com poucas amostras por função, a média oscila.
+- As dicas saem dos números; o app não vê o replay.
+- Lista de agentes por função fixa em `postgame.js` (dez/2026): agente novo cai na comparação só por elo até ser adicionado.
+
+## Lineups (pausado)
+
+Escondido por enquanto. Código e `data/lineups.json` continuam no projeto; pra voltar, tire o `hidden` de `#lineups` e dos botões `+`/`↻` de lineups em `renderer/index.html`. Campos de lineup: título, local, lado, habilidade, posição, mira, lançamento, observações, fontes, print (Ctrl+V) e vídeo do YouTube/Shorts (`?t=90` pra começar no ponto). Clique direito num mapa põe/tira da rotação.

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' file: data: https://media.valorant-api.com; frame-src https://www.youtube-nocookie.com;" />
+  <title>Postplant</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header id="titlebar">
+    <span id="title">Postplant</span>
+    <div class="tools">
+      <input id="opacity" type="range" min="40" max="100" value="95" title="Opacidade" />
+      <button id="btn-refresh" title="Atualizar estatísticas">↻</button>
+      <!-- lineups pausados: botões escondidos -->
+      <button id="btn-add" title="Novo lineup neste mapa" hidden>+</button>
+      <button id="btn-reload" title="Recarregar lineups.json" hidden>↻</button>
+      <button id="btn-hide" title="Esconder (use o atalho pra voltar)">–</button>
+      <button id="btn-quit" title="Fechar o app">✕</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="error" class="error" hidden></div>
+
+    <section id="stats">
+      <div class="tabs">
+        <button id="tab-overview" class="chip active">Geral</button>
+        <button id="tab-last" class="chip">Última</button>
+        <button id="tab-trend" class="chip">Evolução</button>
+        <button id="tab-maps" class="chip">Mapas</button>
+        <button id="tab-deaths" class="chip">Mortes</button>
+        <button id="tab-duels" class="chip">Duelos</button>
+        <button id="tab-economy" class="chip">Economia</button>
+        <button id="tab-goal" class="chip">Meta</button>
+      </div>
+      <div id="stats-body"></div>
+    </section>
+
+    <!-- lineups pausados: escondidos por enquanto -->
+    <div id="lineups" hidden>
+
+    <section class="block" id="agent-block" hidden>
+      <label class="label" for="agent">Agente</label>
+      <select id="agent"></select>
+    </section>
+
+    <section class="block">
+      <div class="label">Mapa</div>
+      <div id="maps" class="chips"></div>
+      <button id="toggle-others" class="link" hidden></button>
+      <div id="maps-others" class="chips chips-others" hidden></div>
+    </section>
+
+    <section class="block filters">
+      <div>
+        <div class="label">Lado</div>
+        <div id="f-side" class="chips small"></div>
+      </div>
+      <div>
+        <div class="label">Local</div>
+        <div id="f-site" class="chips small"></div>
+      </div>
+      <div>
+        <div class="label">Status</div>
+        <div id="f-status" class="chips small"></div>
+      </div>
+    </section>
+
+    <section id="list" class="list"></section>
+    </div>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <div id="editor" class="editor" hidden>
+    <form id="form" autocomplete="off">
+      <h2 id="editor-title">Novo lineup</h2>
+
+      <label>Título
+        <input id="f-title" type="text" maxlength="120" required />
+      </label>
+
+      <div class="grid3">
+        <label>Local
+          <input id="f-site-in" type="text" list="sites" maxlength="20" placeholder="A, B, Mid…" />
+          <datalist id="sites">
+            <option value="A"></option><option value="B"></option><option value="C"></option><option value="Mid"></option>
+          </datalist>
+        </label>
+        <label>Lado
+          <select id="f-side-in">
+            <option value="">—</option>
+            <option value="ataque">Ataque</option>
+            <option value="defesa">Defesa</option>
+          </select>
+        </label>
+        <label>Habilidade
+          <select id="f-ability">
+            <option value="">—</option>
+            <option value="recon">Recon</option>
+            <option value="shock">Shock</option>
+            <option value="drone">Drone</option>
+            <option value="ult">Ult</option>
+            <option value="smoke">Smoke</option>
+            <option value="setup">Setup</option>
+            <option value="outro">Outro</option>
+          </select>
+        </label>
+      </div>
+
+      <label>Posição (onde ficar)
+        <textarea id="f-spot" rows="2" maxlength="600"></textarea>
+      </label>
+      <label>Mira (onde apontar)
+        <textarea id="f-aim" rows="2" maxlength="600"></textarea>
+      </label>
+      <label>Lançamento
+        <input id="f-throw" type="text" maxlength="300" placeholder="ex.: 1 barra, 1 rebatida" />
+      </label>
+      <label>Observações
+        <textarea id="f-notes" rows="2" maxlength="800"></textarea>
+      </label>
+      <label>Vídeo (link do YouTube/Shorts; use ?t=90 pra começar no lineup)
+        <input id="f-video" type="url" maxlength="300" placeholder="https://youtube.com/shorts/…" />
+      </label>
+      <label>Fontes (uma URL por linha)
+        <textarea id="f-sources" rows="2"></textarea>
+      </label>
+
+      <div class="label">Print</div>
+      <div id="paste" class="paste" tabindex="0">
+        <img id="paste-preview" alt="" hidden />
+        <div id="paste-hint">Tire o print (Win+Shift+S) e cole aqui com Ctrl+V.</div>
+      </div>
+
+      <label class="check">
+        <input id="f-verified" type="checkbox" />
+        Já testei no jogo e funciona
+      </label>
+
+      <div id="form-error" class="error-inline"></div>
+      <div class="form-actions">
+        <button type="button" id="btn-cancel" class="btn">Cancelar</button>
+        <button type="submit" class="btn primary">Salvar</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+// node postgame.test.js
+const assert = require('assert');
+const { playerStats, analyze } = require('./postgame');
+
+const P = (id, team) => ({
+  puuid: id, name: id, tag: 'T', team_id: team, agent: { name: 'Sova' }, tier: { id: 12 },
+  stats: { score: 400, kills: 1, deaths: 1, assists: 0, headshots: 1, bodyshots: 3, legshots: 0, damage: { dealt: 300, received: 200 } },
+  ability_casts: { grenade: 1, ability1: 1, ability2: 1 }
+});
+const K = (round, t, killer, victim, assistants = []) => ({
+  round, time_in_match_in_ms: t, killer: { puuid: killer }, victim: { puuid: victim },
+  assistants: assistants.map((a) => ({ puuid: a }))
+});
+const match = {
+  metadata: { match_id: 'x', started_at: '', map: { name: 'Ascent' } },
+  teams: [{ team_id: 'A', won: true, rounds: { won: 2, lost: 0 } }, { team_id: 'B', won: false, rounds: { won: 0, lost: 2 } }],
+  players: [P('me', 'A'), P('ally', 'A'), P('foe', 'B'), P('foe2', 'B')],
+  rounds: [{}, {}],
+  kills: [
+    // round 0: me morre primeiro, ally troca em 3 s
+    K(0, 1000, 'foe', 'me'), K(0, 4000, 'ally', 'foe'),
+    // round 1: foe2 morre (me abate), ally morre sem troca 10 s depois
+    K(1, 20000, 'me', 'foe2', ['ally']), K(1, 30000, 'foe', 'ally')
+  ]
+};
+
+const s = playerStats(match);
+assert.strictEqual(s.get('me').fd, 1);
+assert.strictEqual(s.get('me').fk, 1);
+assert.strictEqual(s.get('me').deathsTraded, 1); // trocado pelo ally
+assert.strictEqual(s.get('me').kast, 100); // r0 trocado, r1 abate
+assert.strictEqual(s.get('ally').kast, 100); // r0 abate, r1 assistência
+assert.strictEqual(s.get('foe2').kast, 50); // r0 sobreviveu, r1 morreu sem troca
+assert.strictEqual(s.get('foe2').untraded, 100);
+const r = analyze(match, 'me#t');
+assert.strictEqual(r.score, '2-0');
+assert.strictEqual(r.rows.length, 10);
+assert.strictEqual(s.get('me').role, 'Iniciador'); // Sova
+assert.ok(r.rows.every((row) => row.pos >= 1 && row.pos <= 4));
+// histórico: guarda sem nome/ID dos outros, não repete partida, mais recente primeiro
+const { summarize, mergeHistory, overview } = require('./postgame');
+const e1 = summarize(match, 'me#t');
+assert.strictEqual(e1.others.length, 3);
+assert.ok(e1.others.every((o) => !('puuid' in o) && !('name' in o)));
+const e2 = { ...e1, id: 'y', startedAt: '2030-01-01T00:00:00Z' };
+const hist = mergeHistory(mergeHistory([], [e1]), [e1, e2, null]);
+assert.deepStrictEqual(hist.map((e) => e.id), ['y', 'x']);
+const o = overview(hist);
+assert.strictEqual(o.matches, 2);
+assert.strictEqual(o.stored, 2);
+
+// evolução e quebra por mapa
+const { trends, breakdown, highlights } = require('./postgame');
+const mk = (id, day, map, won, acs) => ({ ...e1, id, map, startedAt: `2030-01-${String(day).padStart(2, '0')}T00:00:00Z`, mine: { ...e1.mine, won, acs } });
+const h2 = mergeHistory([], [
+  ...[1, 2, 3, 4, 5].map((d) => mk('a' + d, d, 'Ascent', false, 100)),
+  ...[6, 7, 8, 9, 10].map((d) => mk('b' + d, d, 'Bind', true, 300))
+]);
+const tr = trends(h2);
+const acs = tr.series.find((s) => s.key === 'acs');
+assert.strictEqual(acs.points[0].value, 100); // mais antiga primeiro
+assert.strictEqual(acs.recentAvg, 300);
+assert.strictEqual(acs.beforeAvg, 100);
+assert.strictEqual(acs.direction, 1); // melhorou
+const maps = breakdown(h2, 'map');
+assert.deepStrictEqual(maps.map((m) => [m.name, m.games, m.winRate]), [['Bind', 5, 100], ['Ascent', 5, 0]]);
+const hl = highlights(maps);
+assert.strictEqual(hl.best.name, 'Bind');
+assert.strictEqual(hl.worst.name, 'Ascent');
+assert.strictEqual(highlights(maps, 6), null); // pouca partida: sem conclusão
+
+// mapa de mortes: lado pelo vencedor do round, região mais próxima, posição na imagem
+const { deathMaps } = require('./postgame');
+const m2 = JSON.parse(JSON.stringify(match));
+m2.metadata.map.id = 'MAP';
+m2.rounds = [{ winning_team: 'A', winning_team_role: 'Defender' }, { winning_team: 'B', winning_team_role: 'Defender' }];
+m2.kills[0].location = { x: 100, y: 0 };
+const sum = summarize(m2, 'me#t');
+assert.strictEqual(sum.deaths.length, 1);
+assert.strictEqual(sum.deaths[0].side, 'defesa'); // time A venceu defendendo
+const mapsData = { MAP: { name: 'Teste', icon: '', xm: 0.0001, ym: -0.0001, xa: 0.5, ya: 0.5,
+  callouts: [{ name: 'B Boba', x: 120, y: 0 }, { name: 'A Site', x: 3000, y: 3000 }] } };
+const dm = deathMaps([sum], mapsData);
+assert.strictEqual(dm[0].deaths[0].callout, 'B Boba');
+assert.deepStrictEqual([dm[0].deaths[0].nx, dm[0].deaths[0].ny], [0.5, 0.49]);
+
+// duelos: 2v2 num round só. foe2 mata ally (A fica 1v2), me mata foe2 (1v1), me mata foe. A vence.
+const m3 = JSON.parse(JSON.stringify(match));
+m3.rounds = [{ winning_team: 'A', winning_team_role: 'Attacker' }];
+m3.kills = [K(0, 1000, 'foe2', 'ally'), K(0, 3000, 'me', 'foe2'), K(0, 9000, 'me', 'foe')];
+const d3 = playerStats(m3);
+assert.strictEqual(d3.get('me').clnAtt, 1); // virou 1v2
+assert.strictEqual(d3.get('me').clnWon, 1);
+assert.strictEqual(d3.get('foe').cl1Att, 1); // foe ficou 1v1 depois
+assert.strictEqual(d3.get('foe').cl1Won, 0);
+assert.strictEqual(d3.get('me').trades, 1); // matou quem matou o ally em 2 s
+assert.strictEqual(d3.get('me').mk2, 1);
+assert.strictEqual(d3.get('ally').fd, 1);
+
+// meta: 10 partidas antes (hs 10), depois 5 com hs 30 -> alvo 25 batido
+const { goalProgress, validateGoal, suggestGoal } = require('./postgame');
+const hsEntry = (id, day, hs) => ({ ...e1, id, startedAt: `2031-01-${String(day).padStart(2, '0')}T00:00:00Z`, mine: { ...e1.mine, hs } });
+const hg = mergeHistory([], [
+  ...Array.from({ length: 10 }, (_, i) => hsEntry('o' + i, i + 1, 10)),
+  ...Array.from({ length: 5 }, (_, i) => hsEntry('n' + i, i + 20, 30))
+]);
+const goal = validateGoal({ key: 'hs', target: '25', startedAt: '2031-01-15T00:00:00Z' });
+const gp = goalProgress(hg, goal);
+assert.strictEqual(gp.baseline, 10);
+assert.strictEqual(gp.average, 30);
+assert.strictEqual(gp.games, 5);
+assert.strictEqual(gp.done, true);
+assert.strictEqual(goalProgress(hg, { ...goal, target: 40 }).done, false);
+assert.throws(() => validateGoal({ key: 'xyz', target: 1 }));
+assert.throws(() => validateGoal({ key: 'hs', target: 'abc' }));
+assert.strictEqual(suggestGoal({ rows: [{ key: 'hs', me: 15, ref: 25 }, { key: 'acs', me: 250, ref: 200 }] }).key, 'hs');
+console.log('ok');

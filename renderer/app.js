@@ -1,0 +1,878 @@
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  // helper pra montar DOM sem innerHTML (os textos vêm do JSON do usuário)
+  function h(tag, props = {}, children = []) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (v !== undefined && v !== null) el.setAttribute(k, v);
+    }
+    for (const c of [].concat(children)) if (c) el.append(c);
+    return el;
+  }
+
+  const store = {
+    get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* ignora */ } }
+  };
+
+  const state = {
+    config: {},
+    data: { maps: [], agents: {} },
+    errors: [],
+    hotkeyOk: true,
+    detector: null,
+    agent: null,
+    map: null,
+    side: 'todos',
+    site: 'todos',
+    status: 'todos',
+    showOthers: false,
+    editor: { id: null, image: null, existing: null }
+  };
+
+  const SIDE_LABEL = { ataque: 'Ataque', defesa: 'Defesa' };
+  const ABILITY_LABEL = { recon: 'Recon', shock: 'Shock', ult: 'Ult', drone: 'Drone', smoke: 'Smoke', setup: 'Setup', outro: 'Outro' };
+
+  // ---------- dados ----------
+  function currentList() {
+    const byAgent = state.data.agents?.[state.agent] || {};
+    const list = byAgent[state.map];
+    return Array.isArray(list) ? list : [];
+  }
+
+  function countFor(mapId) {
+    const l = (state.data.agents?.[state.agent] || {})[mapId];
+    return Array.isArray(l) ? l.length : 0;
+  }
+
+  function mapName(id) {
+    return (state.data.maps.find((m) => m.id === id) || {}).name || id;
+  }
+
+  function flash(msg) {
+    const el = $('error');
+    el.hidden = false;
+    el.textContent = msg;
+    clearTimeout(flash.t);
+    flash.t = setTimeout(renderErrors, 4000);
+  }
+
+  // aplica o resultado de uma operação de edição vinda do main
+  function applyResult(res) {
+    if (!res || !res.ok) {
+      flash((res && res.error) || 'Erro desconhecido');
+      return false;
+    }
+    state.data = res.data;
+    state.errors = res.errors || [];
+    renderErrors();
+    renderMaps();
+    renderFilters();
+    renderList();
+    return true;
+  }
+
+  // ---------- render ----------
+  function renderAgent() {
+    const agents = Object.keys(state.data.agents || {});
+    $('agent-block').hidden = agents.length <= 1;
+    const sel = $('agent');
+    sel.replaceChildren(...agents.map((a) => h('option', { value: a, text: a })));
+    sel.value = state.agent;
+    if (!$('lineups').hidden) $('title').textContent = `Lineups · ${state.agent || '—'}`;
+  }
+
+  function mapChip(m) {
+    const n = countFor(m.id);
+    return h('button', {
+      class: 'chip' + (state.map === m.id ? ' active' : '') + (n === 0 ? ' dim' : ''),
+      title: m.inRotation ? 'Clique direito: tirar da rotação' : 'Clique direito: pôr na rotação',
+      onclick: () => selectMap(m.id),
+      oncontextmenu: async (e) => {
+        e.preventDefault();
+        applyResult(await window.api.setInRotation({ map: m.id, inRotation: !m.inRotation }));
+      }
+    }, [m.name, h('span', { class: 'count', text: String(n) })]);
+  }
+
+  function renderMaps() {
+    const maps = state.data.maps || [];
+    const inRot = maps.filter((m) => m.inRotation);
+    const others = maps.filter((m) => !m.inRotation);
+
+    $('maps').replaceChildren(...inRot.map(mapChip));
+
+    const btn = $('toggle-others');
+    btn.hidden = others.length === 0;
+    btn.textContent = state.showOthers ? 'ocultar outros mapas' : `outros mapas (${others.length})`;
+    btn.onclick = () => { state.showOthers = !state.showOthers; renderMaps(); };
+
+    const box = $('maps-others');
+    box.hidden = !state.showOthers;
+    box.replaceChildren(...others.map(mapChip));
+  }
+
+  function renderFilters() {
+    const list = currentList();
+    const sides = ['todos', ...new Set(list.map((l) => l.side).filter(Boolean))];
+    const sites = ['todos', ...new Set(list.map((l) => l.site).filter(Boolean))];
+    if (!sides.includes(state.side)) state.side = 'todos';
+    if (!sites.includes(state.site)) state.site = 'todos';
+
+    const mk = (value, key, label) => h('button', {
+      class: 'chip' + (state[key] === value ? ' active' : ''),
+      text: label,
+      onclick: () => { state[key] = value; renderFilters(); renderList(); }
+    });
+
+    $('f-side').replaceChildren(...sides.map((s) =>
+      mk(s, 'side', s === 'todos' ? 'Todos' : (SIDE_LABEL[s] || s))));
+    $('f-site').replaceChildren(...sites.map((s) =>
+      mk(s, 'site', s === 'todos' ? 'Todos' : s)));
+    $('f-status').replaceChildren(
+      mk('todos', 'status', 'Todos'),
+      mk('verificados', 'status', 'Verificados'));
+  }
+
+  function row(label, value) {
+    return value ? h('div', { class: 'row' }, [h('b', { text: label }), value]) : null;
+  }
+
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+  }
+
+  // Link do YouTube (watch, youtu.be, shorts, embed) -> { id, start, vertical } ou null
+  function parseYouTube(url) {
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    const host = u.hostname.replace(/^(www\.|m\.)/, '');
+    let id = null;
+    if (host === 'youtu.be') id = u.pathname.slice(1);
+    else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const m = u.pathname.match(/^\/(shorts|embed|live)\/([^/]+)/);
+      id = m ? m[2] : u.searchParams.get('v');
+    }
+    if (!id || !/^[\w-]{6,20}$/.test(id)) return null;
+    // t=90, t=90s, t=1m30s
+    const t = u.searchParams.get('t') || u.searchParams.get('start') || '';
+    const tm = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?$/);
+    const start = tm ? (+(tm[1] || 0)) * 3600 + (+(tm[2] || 0)) * 60 + (+(tm[3] || 0)) : 0;
+    return { id, start, vertical: u.pathname.startsWith('/shorts/') };
+  }
+
+  function videoBlock(url) {
+    const yt = parseYouTube(url);
+    const box = h('div', { class: 'video' });
+    const open = h('button', { class: 'src', text: 'abrir no navegador', onclick: () => window.api.openExternal(url) });
+    if (!yt) return h('div', { class: 'row' }, [h('b', { text: 'Vídeo:' }), open]);
+
+    const play = h('button', { class: 'src play', text: '▶ ver vídeo' });
+    play.addEventListener('click', () => {
+      if (box.firstChild) { box.replaceChildren(); play.textContent = '▶ ver vídeo'; return; }
+      const q = new URLSearchParams({ autoplay: '1', mute: '1', rel: '0', playsinline: '1', loop: '1', playlist: yt.id });
+      if (yt.start) q.set('start', String(yt.start));
+      box.append(h('iframe', {
+        class: yt.vertical ? 'vertical' : '',
+        src: `https://www.youtube-nocookie.com/embed/${yt.id}?${q}`,
+        allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
+        allowfullscreen: '',
+        referrerpolicy: 'strict-origin-when-cross-origin'
+      }));
+      play.textContent = '■ fechar vídeo';
+    });
+    return h('div', {}, [h('div', { class: 'row' }, [h('b', { text: 'Vídeo:' }), play, open]), box]);
+  }
+
+  async function toggleVerified(lu) {
+    applyResult(await window.api.setVerified({
+      agent: state.agent, map: state.map, id: lu.id, verified: lu.verified !== true
+    }));
+  }
+
+  function deleteButton(lu) {
+    const b = h('button', { class: 'act', title: 'Apagar', text: '🗑' });
+    let armed = false;
+    let timer = null;
+    b.addEventListener('click', async () => {
+      if (!armed) {
+        armed = true;
+        b.textContent = 'Apagar?';
+        b.classList.add('danger');
+        timer = setTimeout(() => {
+          armed = false;
+          b.textContent = '🗑';
+          b.classList.remove('danger');
+        }, 3000);
+        return;
+      }
+      clearTimeout(timer);
+      applyResult(await window.api.deleteLineup({ agent: state.agent, map: state.map, id: lu.id }));
+    });
+    return b;
+  }
+
+  function card(lu) {
+    const verified = lu.verified === true;
+
+    const badges = [];
+    if (lu.site) badges.push(h('span', { class: 'badge', text: lu.site }));
+    if (lu.side) badges.push(h('span', { class: 'badge', text: SIDE_LABEL[lu.side] || lu.side }));
+    if (lu.ability) badges.push(h('span', { class: 'badge', text: ABILITY_LABEL[lu.ability] || lu.ability }));
+    badges.push(h('span', {
+      class: 'badge ' + (verified ? 'ok' : 'warn'),
+      text: verified ? 'verificado' : 'não verificado'
+    }));
+
+    const title = h('h3', { text: lu.title || 'Sem título' });
+    if (lu.example) title.append(h('span', { class: 'example-tag', text: 'EXEMPLO — apague' }));
+
+    const actions = h('div', { class: 'actions' }, [
+      h('button', {
+        class: 'act',
+        title: verified ? 'Marcar como não verificado' : 'Marcar como verificado (testei no jogo)',
+        text: verified ? '↺' : '✓',
+        onclick: () => toggleVerified(lu)
+      }),
+      h('button', { class: 'act', title: 'Editar', text: '✎', onclick: () => openEditor(lu) }),
+      deleteButton(lu)
+    ]);
+
+    const kids = [
+      h('div', { class: 'card-head' }, [title, actions]),
+      h('div', { class: 'badges' }, badges),
+      row('Posição:', lu.spot),
+      row('Mira:', lu.aim),
+      row('Lançamento:', lu.throw),
+      row('Obs.:', lu.notes),
+      lu.video ? videoBlock(lu.video) : null
+    ];
+
+    if (Array.isArray(lu.sources) && lu.sources.length) {
+      kids.push(h('div', { class: 'row' }, [
+        h('b', { text: 'Fontes:' }),
+        ...lu.sources.map((u) => h('button', {
+          class: 'src', text: hostOf(u), title: u, onclick: () => window.api.openExternal(u)
+        }))
+      ]));
+    }
+
+    if (lu.image) {
+      const img = h('img', { src: lu.image, alt: lu.title || 'lineup', loading: 'lazy' });
+      img.addEventListener('click', () => img.classList.toggle('big'));
+      img.addEventListener('error', () => img.remove());
+      kids.push(img);
+    }
+
+    return h('article', { class: 'card ' + (lu.side || '') }, kids);
+  }
+
+  function renderList() {
+    const box = $('list');
+    if (!state.map) {
+      box.replaceChildren(h('div', { class: 'empty', text: 'Escolha um mapa.' }));
+      return;
+    }
+    const all = currentList();
+    let list = all;
+    if (state.side !== 'todos') list = list.filter((l) => l.side === state.side);
+    if (state.site !== 'todos') list = list.filter((l) => l.site === state.site);
+    if (state.status === 'verificados') list = list.filter((l) => l.verified === true);
+
+    if (list.length === 0) {
+      box.replaceChildren(h('div', { class: 'empty' }, all.length > 0
+        ? ['Nenhum lineup com esses filtros.']
+        : [`Nenhum lineup de ${state.agent} em ${mapName(state.map)}.`, h('br'), 'Use o botão + pra adicionar.']));
+      return;
+    }
+    box.replaceChildren(...list.map(card));
+  }
+
+  function renderErrors() {
+    const el = $('error');
+    el.hidden = state.errors.length === 0;
+    el.textContent = state.errors.join(' | ');
+  }
+
+  function statusText() {
+    if (state.config.mode === 'manual') return 'modo manual';
+    const d = state.detector;
+    if (!d || !d.connected) return 'aguardando Valorant/Riot Client';
+    if (d.loopState === 'PREGAME') return 'seleção de agentes';
+    if (d.loopState === 'INGAME') return 'em partida';
+    if (d.loopState === 'MENUS') return 'nos menus';
+    return 'conectado';
+  }
+
+  function renderFooter() {
+    const f = $('footer');
+    f.replaceChildren();
+    if (!state.hotkeyOk) {
+      f.append(h('span', { class: 'warn', text: `Atalho ${state.config.hotkey} indisponível — mude em config.json` }));
+    } else {
+      f.append(`${state.config.hotkey} mostra/esconde · ${statusText()}`);
+    }
+  }
+
+  function applyDetected() {
+    const d = state.detector;
+    if (!d || !d.mapId) return;
+    const m = state.data.maps.find((x) => x.id === d.mapId);
+    if (!m) return;
+    if (!m.inRotation) state.showOthers = true; // garante que o mapa detectado apareça
+    selectMap(d.mapId);
+  }
+
+  function selectMap(id) {
+    state.map = id;
+    store.set('map', id);
+    renderMaps();
+    renderFilters();
+    renderList();
+  }
+
+  // ---------- editor ----------
+  function updatePreview() {
+    const src = state.editor.image || state.editor.existing;
+    const img = $('paste-preview');
+    img.hidden = !src;
+    if (src) img.src = src; else img.removeAttribute('src');
+    $('paste-hint').textContent = src
+      ? 'Cole outro print (Ctrl+V) pra trocar.'
+      : 'Tire o print (Win+Shift+S) e cole aqui com Ctrl+V.';
+  }
+
+  function openEditor(lu) {
+    if (!state.agent || !state.map) return;
+    const v = lu || {};
+    state.editor = { id: lu ? lu.id : null, image: null, existing: lu && lu.image ? lu.image : null };
+    $('editor-title').textContent = `${lu ? 'Editar' : 'Novo'} lineup · ${state.agent} · ${mapName(state.map)}`;
+    $('f-title').value = v.title || '';
+    $('f-site-in').value = v.site || '';
+    $('f-side-in').value = v.side || '';
+    $('f-ability').value = v.ability || '';
+    $('f-spot').value = v.spot || '';
+    $('f-aim').value = v.aim || '';
+    $('f-throw').value = v.throw || '';
+    $('f-notes').value = v.notes || '';
+    $('f-sources').value = (v.sources || []).join('\n');
+    $('f-video').value = v.video || '';
+    $('f-verified').checked = v.verified === true;
+    $('form-error').textContent = '';
+    updatePreview();
+    $('editor').hidden = false;
+    $('f-title').focus();
+  }
+
+  function closeEditor() {
+    $('editor').hidden = true;
+    state.editor = { id: null, image: null, existing: null };
+  }
+
+  // reduz o print (máx. 1280 px de largura) e converte pra JPEG: arquivo pequeno e carregamento rápido
+  function shrink(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1280 / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => reject(new Error('Não consegui ler a imagem'));
+      img.src = dataUrl;
+    });
+  }
+
+  document.addEventListener('paste', (ev) => {
+    if ($('editor').hidden) return;
+    const items = ev.clipboardData ? [...ev.clipboardData.items] : [];
+    const item = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+    if (!item) return; // texto colado nos campos continua normal
+    ev.preventDefault();
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        state.editor.image = await shrink(reader.result);
+        updatePreview();
+      } catch (e) {
+        $('form-error').textContent = e.message;
+      }
+    };
+    reader.readAsDataURL(item.getAsFile());
+  });
+
+  $('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const lineup = {
+      id: state.editor.id || undefined,
+      title: $('f-title').value,
+      site: $('f-site-in').value,
+      side: $('f-side-in').value,
+      ability: $('f-ability').value,
+      spot: $('f-spot').value,
+      aim: $('f-aim').value,
+      throw: $('f-throw').value,
+      notes: $('f-notes').value,
+      sources: $('f-sources').value.split('\n').map((s) => s.trim()).filter(Boolean),
+      video: $('f-video').value.trim(),
+      verified: $('f-verified').checked
+    };
+    const res = await window.api.saveLineup({
+      agent: state.agent,
+      map: state.map,
+      lineup,
+      imageBase64: state.editor.image || undefined
+    });
+    if (!res.ok) {
+      $('form-error').textContent = res.error;
+      return;
+    }
+    applyResult(res);
+    closeEditor();
+  });
+
+  $('btn-cancel').addEventListener('click', closeEditor);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('editor').hidden) closeEditor();
+  });
+  $('btn-add').addEventListener('click', () => openEditor(null));
+
+  // ---------- estatísticas ----------
+  const stats = { res: null, tab: 'overview', loading: false };
+
+  function statTable(rows, refHead, withPos) {
+    return h('table', { class: 'pg-table' }, [
+      h('tr', {}, [
+        h('th', { text: '' }), h('th', { text: 'Você' }), h('th', { text: refHead }),
+        h('th', { text: withPos ? 'Lobby' : 'Melhor que' })
+      ]),
+      ...rows.map((row) => h('tr', { class: row.better > 0 ? 'good' : row.better < 0 ? 'bad' : '' }, [
+        h('td', { text: row.label }),
+        h('td', { class: 'me', text: String(row.me) }),
+        h('td', { text: String(row.ref) }),
+        h('td', { text: withPos ? `${row.pos}º` : `${row.pct}%` })
+      ]))
+    ]);
+  }
+
+  function tipsBlock(r) {
+    const kids = [
+      h('div', { class: 'label', text: 'O que melhorar' }),
+      r.tips.length
+        ? h('ul', { class: 'pg-tips' }, r.tips.map((t) => h('li', { text: t })))
+        : h('div', { class: 'muted', text: 'Nada abaixo da média de forma relevante.' })
+    ];
+    if (r.strengths.length) {
+      kids.push(h('div', { class: 'label', text: 'Pontos fortes' }),
+        h('ul', { class: 'pg-tips good' }, r.strengths.map((t) => h('li', { text: t }))));
+    }
+    return kids;
+  }
+
+  function overviewView(o) {
+    return [
+      h('div', { class: 'pg-summary' }, [
+        h('span', { class: 'badge', text: `últimas ${o.matches} competitivas` }),
+        h('span', { class: 'badge', title: 'Partidas guardadas que formam a base de comparação', text: `base: ${o.stored} partidas` }),
+        h('span', { class: 'badge ok', text: `${o.wins}V` }),
+        h('span', { class: 'badge warn', text: `${o.losses}D` }),
+        h('span', { class: 'badge', text: o.myTier })
+      ]),
+      h('div', { class: 'roles' }, o.roles.map((g) =>
+        h('div', { class: 'muted small', text: `${g.role}: ${g.games} partida(s) (${g.agents.join(', ')}). Comparado com ${g.vs} (${g.samples} amostras)` }))),
+      statTable(o.rows, 'Média', false),
+      ...tipsBlock(o)
+    ];
+  }
+
+  function lastView(r, goal) {
+    // linha da meta, se a partida é depois do início dela
+    const g = goal && goal.last !== null && Date.parse(r.startedAt) >= Date.parse(goal.startedAt) ? goal : null;
+    return [
+      g ? h('div', { class: 'goal-line ' + (g.lastHit ? 'hit' : 'miss'), text: `Meta ${g.label}: ${g.last}${g.unit} nessa partida, alvo ${g.higherBetter ? '≥' : '≤'} ${g.target}${g.unit} ${g.lastHit ? '✓ bateu' : '✗ não bateu'}` }) : null,
+      h('div', { class: 'pg-summary' }, [
+        h('span', { class: 'badge', text: `${r.map} · ${r.agent}` }),
+        h('span', { class: 'badge ' + (r.won ? 'ok' : 'warn'), text: r.won ? `Vitória ${r.score}` : `Derrota ${r.score}` }),
+        h('span', { class: 'badge', text: `K/D/A ${r.kda}` })
+      ]),
+      h('div', { class: 'muted small', text: `Comparado com ${r.vs}. "Lobby" é sua posição entre os 10 da partida${r.lobbyTier ? ` (elo médio: ${r.lobbyTier})` : ''}.` }),
+      statTable(r.rows, 'Média', true),
+      ...tipsBlock(r)
+    ];
+  }
+
+  // ---------- evolução (gráficos) ----------
+  const SVG = 'http://www.w3.org/2000/svg';
+  function s(tag, attrs = {}, children = []) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    for (const c of [].concat(children)) if (c) el.append(c);
+    return el;
+  }
+  const shortDate = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
+
+  // Linha de uma métrica: você (azul) e a média da sua função/elo (cinza tracejado)
+  function sparkline(serie, refName = 'média') {
+    const W = 340, H = 64, P = 6;
+    const pts = serie.points;
+    const vals = pts.flatMap((p) => [p.value, p.ref]);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (hi === lo) { hi += 1; lo -= 1; }
+    const x = (i) => P + (pts.length === 1 ? (W - 2 * P) / 2 : (i * (W - 2 * P)) / (pts.length - 1));
+    const y = (v) => H - P - ((v - lo) * (H - 2 * P)) / (hi - lo);
+    const path = (key) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
+
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'spark', role: 'img', 'aria-label': `${serie.label} nas últimas ${pts.length} partidas` }, [
+      s('line', { x1: P, x2: W - P, y1: H - P, y2: H - P, class: 'spark-axis' }),
+      s('path', { d: path('ref'), class: 'spark-ref' }),
+      s('path', { d: path('value'), class: 'spark-line' }),
+      s('circle', { cx: x(pts.length - 1), cy: y(pts[pts.length - 1].value), r: 4, class: 'spark-last' })
+    ]);
+    // alvo de hover maior que o ponto, com tooltip
+    pts.forEach((p, i) => {
+      const hit = s('g', { class: 'spark-hit' }, [
+        s('rect', { x: x(i) - (W - 2 * P) / pts.length / 2, y: 0, width: (W - 2 * P) / pts.length, height: H, fill: 'transparent' }),
+        s('circle', { cx: x(i), cy: y(p.value), r: 4, class: 'spark-dot' }),
+        s('title', {}, `${shortDate(p.date)} · ${p.map} · ${p.agent} · ${p.won ? 'Vitória' : 'Derrota'}\n${serie.label}: ${p.value} (${refName} ${p.ref})`)
+      ]);
+      svg.append(hit);
+    });
+    return svg;
+  }
+
+  function trendView(t) {
+    if (!t.games) return [h('div', { class: 'empty', text: 'Sem partidas guardadas ainda.' })];
+    const arrow = (d) => (d > 0 ? '▲ melhorando' : d < 0 ? '▼ piorando' : '● estável');
+    return [
+      h('div', { class: 'muted small', text: `Suas últimas ${t.games} competitivas, da mais antiga (esquerda) pra mais nova. Passe o mouse num ponto pra ver a partida.` }),
+      h('div', { class: 'legend' }, [
+        h('span', { class: 'key key-line' }), 'você',
+        h('span', { class: 'key key-ref' }), 'média da sua função e elo'
+      ]),
+      ...t.series.map((sr) => h('div', { class: 'trend' }, [
+        h('div', { class: 'trend-head' }, [
+          h('b', { text: sr.label }),
+          h('span', {
+            class: 'trend-dir ' + (sr.direction > 0 ? 'up' : sr.direction < 0 ? 'down' : ''),
+            text: sr.beforeAvg === null
+              ? `média ${sr.recentAvg}`
+              : `${arrow(sr.direction)}: ${sr.recentAvg} nas últimas ${t.recent} (antes ${sr.beforeAvg})`
+          })
+        ]),
+        sparkline(sr)
+      ]))
+    ];
+  }
+
+  // ---------- por mapa e agente ----------
+  function breakdownTable(title, b) {
+    const kids = [h('div', { class: 'label', text: title })];
+    if (b.best) {
+      kids.push(h('div', { class: 'muted small', text:
+        `Melhor: ${b.best.name} (${b.best.winRate}% de vitórias em ${b.best.games}). Pior: ${b.worst.name} (${b.worst.winRate}% em ${b.worst.games}). Só conta quem tem ${b.min}+ partidas.` }));
+    }
+    kids.push(h('table', { class: 'pg-table' }, [
+      h('tr', {}, ['', 'Jogos', 'Vit.%', 'ACS', 'K/D', 'HS%'].map((t) => h('th', { text: t }))),
+      ...b.rows.map((r) => h('tr', { class: b.best && r.name === b.best.name ? 'good' : b.worst && r.name === b.worst.name ? 'bad' : '' }, [
+        h('td', { text: r.name }),
+        h('td', { text: String(r.games) }),
+        h('td', { class: 'me', text: `${r.winRate}%` }),
+        h('td', { text: String(r.acs) }),
+        h('td', { text: String(r.kd) }),
+        h('td', { text: String(r.hs) })
+      ]))
+    ]));
+    return kids;
+  }
+
+  function mapsView(res) {
+    return [
+      h('div', { class: 'muted small', text: `Todas as ${res.stored} partidas guardadas.` }),
+      ...breakdownTable('Por mapa', res.maps),
+      ...breakdownTable('Por agente', res.agents)
+    ];
+  }
+
+  // ---------- mapa de mortes ----------
+  const SIDES = [['todos', 'Todos'], ['ataque', 'Ataque'], ['defesa', 'Defesa']];
+
+  function deathsView(res) {
+    const maps = res.deathMaps || [];
+    if (!maps.length) return [h('div', { class: 'empty', text: 'Sem mortes guardadas ainda (ou os minimapas não carregaram).' })];
+    if (!maps.some((m) => m.id === stats.dmMap)) stats.dmMap = maps[0].id;
+    const g = maps.find((m) => m.id === stats.dmMap);
+    const side = stats.dmSide || 'todos';
+    const deaths = side === 'todos' ? g.deaths : g.deaths.filter((d) => d.side === side);
+    const top = side === 'todos' ? g.top : g.sides[side].top;
+
+    const chips = (items, current, onPick) => h('div', { class: 'chips small' }, items.map(([v, label]) =>
+      h('button', { class: 'chip' + (v === current ? ' active' : ''), text: label, onclick: () => { onPick(v); renderStats(); } })));
+
+    // pontos por cima do minimapa (coordenadas 0..100); hover mostra de onde veio o tiro
+    const overlay = s('svg', { viewBox: '0 0 100 100', class: 'dm-overlay', preserveAspectRatio: 'none' });
+    for (const d of deaths) {
+      const kids = [];
+      if (d.kx !== null && d.kx !== undefined) {
+        kids.push(s('line', { x1: d.kx * 100, y1: d.ky * 100, x2: d.nx * 100, y2: d.ny * 100, class: 'dm-shot' }),
+          s('circle', { cx: d.kx * 100, cy: d.ky * 100, r: 1, class: 'dm-killer' }));
+      }
+      kids.push(s('circle', { cx: d.nx * 100, cy: d.ny * 100, r: 1.3, class: 'dm-dot' }),
+        s('circle', { cx: d.nx * 100, cy: d.ny * 100, r: 3, class: 'dm-hit' }),
+        s('title', {}, `${d.callout || '?'} · ${d.side || '?'} · ${d.t}s no round\n${shortDate(d.date)} · ${d.agent} · morto com ${d.weapon || '?'}`));
+      overlay.append(s('g', { class: 'dm-death' }, kids));
+    }
+
+    const img = h('img', { src: g.icon, alt: `Minimapa de ${g.name}`, class: 'dm-img' });
+    img.addEventListener('error', () => img.replaceWith(h('div', { class: 'error', text: 'Não consegui carregar o minimapa (sem internet?).' })));
+
+    return [
+      chips(maps.map((m) => [m.id, `${m.name} (${m.games})`]), g.id, (v) => { stats.dmMap = v; }),
+      h('div', { class: 'gap' }),
+      chips(SIDES, side, (v) => { stats.dmSide = v; }),
+      h('div', { class: 'legend' }, [
+        h('span', { class: 'dot dot-death' }), `sua morte (${deaths.length})`,
+        h('span', { class: 'key key-shot' }), 'de onde veio o tiro (passe o mouse)'
+      ]),
+      h('div', { class: 'dm-wrap' }, [img, overlay]),
+      h('div', { class: 'label', text: 'Onde você mais morre' }),
+      top.length
+        ? h('ul', { class: 'pg-tips' }, top.map((t) => h('li', { text: `${t.name}: ${t.deaths} mortes (${t.pct}%)` })))
+        : h('div', { class: 'muted', text: 'Nenhuma morte nesse filtro.' }),
+      h('div', { class: 'muted small', text: `${g.earlyPct}% das suas mortes aqui foram nos primeiros 20 s do round. ${g.games} partida(s) nesse mapa.` }),
+      ...(g.tips.length ? [h('div', { class: 'label', text: 'O que melhorar' }), h('ul', { class: 'pg-tips' }, g.tips.map((t) => h('li', { text: t })))] : [])
+    ];
+  }
+
+  // ---------- duelos e clutch ----------
+  function duelsView(res) {
+    const d = res.duels;
+    if (!d) return [h('div', { class: 'empty', text: 'Sem partidas guardadas ainda.' })];
+    return [
+      h('div', { class: 'muted small', text: `Todas as ${d.games} partidas guardadas, contra jogadores da mesma função e elo. Abertura = primeiro abate do round. Clutch = você foi o último vivo do time.` }),
+      h('table', { class: 'pg-table' }, [
+        h('tr', {}, [h('th', { text: '' }), h('th', { text: 'Você' }), h('th', { text: 'Média' })]),
+        ...d.rows.map((r) => h('tr', { class: r.better > 0 ? 'good' : r.better < 0 ? 'bad' : '' }, [
+          h('td', {}, [r.label, r.detail ? h('span', { class: 'detail', text: ` (${r.detail})` }) : null]),
+          h('td', { class: 'me', text: String(r.me) }),
+          h('td', { text: String(r.ref) })
+        ]))
+      ]),
+      h('div', { class: 'label', text: 'O que melhorar' }),
+      d.tips.length
+        ? h('ul', { class: 'pg-tips' }, d.tips.map((t) => h('li', { text: t })))
+        : h('div', { class: 'muted', text: 'Nada abaixo da média de forma relevante nos duelos.' })
+    ];
+  }
+
+  // ---------- economia ----------
+  function economyView(res) {
+    const e = res.economy;
+    if (!e) return [h('div', { class: 'empty', text: 'Sem partidas guardadas ainda.' })];
+    const cmpTable = (head, rows, cells) => h('table', { class: 'pg-table' }, [
+      h('tr', {}, head.map((t) => h('th', { text: t }))),
+      ...rows.map(cells)
+    ]);
+    return [
+      h('div', { class: 'muted small', text: `Todas as ${e.games} partidas guardadas, contra a mesma função e elo. Eco = menos de 1500 em equipamento; meia = até 3300; completa = 3300 ou mais. Pistols (rounds 1 e 13) ficam de fora, menos na linha deles.` }),
+      cmpTable(['', 'Você', 'Média'], e.rows, (r) => h('tr', { class: r.better > 0 ? 'good' : r.better < 0 ? 'bad' : '' }, [
+        h('td', {}, [r.label, r.detail ? h('span', { class: 'detail', text: ` (${r.detail})` }) : null]),
+        h('td', { class: 'me', text: String(r.me) }),
+        h('td', { text: String(r.ref) })
+      ])),
+      h('div', { class: 'label', text: 'Como você compra (% dos rounds)' }),
+      cmpTable(['', 'Você', 'Média'], e.share, (s) => h('tr', {}, [
+        h('td', { text: s.buy }), h('td', { class: 'me', text: `${s.me}%` }), h('td', { text: `${s.ref}%` })
+      ])),
+      h('div', { class: 'label', text: 'Suas armas (arma principal do round)' }),
+      cmpTable(['', 'Rounds', 'Abates/round'], e.weapons, (w) => h('tr', {}, [
+        h('td', { text: w.name }), h('td', { text: String(w.rounds) }), h('td', { class: 'me', text: String(w.kpr) })
+      ])),
+      h('div', { class: 'label', text: 'O que melhorar' }),
+      e.tips.length
+        ? h('ul', { class: 'pg-tips' }, e.tips.map((t) => h('li', { text: t })))
+        : h('div', { class: 'muted', text: 'Nada abaixo da média de forma relevante na economia.' })
+    ];
+  }
+
+  // ---------- meta de treino ----------
+  async function applyGoal(promise) {
+    const r = await promise;
+    if (!r.ok) return flash(r.error);
+    stats.res.goal = r.goal;
+    stats.pickingGoal = false;
+    renderStats();
+  }
+
+  function goalPicker(res) {
+    const sug = res.goalSuggestion;
+    const rowRef = (key) => {
+      const row = res.overview && res.overview.rows.find((x) => x.key === key);
+      return row && typeof row.ref === 'number' ? row.ref : '';
+    };
+    const select = h('select', { class: 'goal-select' }, res.goalOptions.map((o) =>
+      h('option', { value: o.key, text: `${o.label} (${o.higherBetter ? 'subir' : 'baixar'})` })));
+    const target = h('input', { type: 'number', step: 'any', min: '0', class: 'goal-target' });
+    select.value = sug ? sug.key : res.goalOptions[0].key;
+    target.value = sug ? sug.target : rowRef(select.value);
+    select.addEventListener('change', () => { target.value = rowRef(select.value); });
+
+    const kids = [h('div', { class: 'muted small', text: 'Escolha uma métrica pra focar. O app acompanha cada partida a partir de agora contra o alvo. A meta é batida quando a média das últimas 5 partidas chega no alvo.' })];
+    if (sug) {
+      kids.push(h('div', { class: 'goal-sug' }, [
+        h('div', { text: `Sugestão: ${sug.label}. Você está em ${sug.me}, a média da sua função e elo é ${sug.target}.` }),
+        h('button', { class: 'btn primary', text: `Focar em ${sug.label}`, onclick: () => applyGoal(window.api.setGoal({ key: sug.key, target: sug.target })) })
+      ]));
+    }
+    kids.push(
+      h('div', { class: 'label', text: 'Ou escolha' }),
+      h('div', { class: 'goal-form' }, [
+        select,
+        h('label', { class: 'muted small' }, ['alvo ', target]),
+        h('button', { class: 'btn', text: 'Começar', onclick: () => applyGoal(window.api.setGoal({ key: select.value, target: target.value })) })
+      ])
+    );
+    if (res.goal) kids.push(h('button', { class: 'link', text: 'cancelar', onclick: () => { stats.pickingGoal = false; renderStats(); } }));
+    return kids;
+  }
+
+  function progressBar(pct) {
+    const fill = h('div', { class: 'goal-fill' });
+    fill.style.width = `${pct.toFixed(0)}%`; // via CSSOM: o CSP da página bloqueia o atributo style
+    return h('div', { class: 'goal-bar', title: 'Do ponto de partida até o alvo' }, [fill]);
+  }
+
+  function goalView(res) {
+    const g = res.goal;
+    if (!g || stats.pickingGoal) return goalPicker(res);
+    const sign = g.higherBetter ? '≥' : '≤';
+    // barra: ponto de partida -> alvo, marcando onde está sua média
+    let pct = 0;
+    if (g.baseline !== null && g.average !== null && g.target !== g.baseline) {
+      pct = Math.max(0, Math.min(100, (100 * (g.average - g.baseline)) / (g.target - g.baseline)));
+    }
+    const kids = [
+      h('div', { class: 'goal-head' }, [
+        h('b', { text: `Meta: ${g.label} ${sign} ${g.target}${g.unit}` }),
+        h('span', { class: 'muted small', text: ` desde ${shortDate(g.startedAt)}` })
+      ]),
+      g.done ? h('div', { class: 'goal-line hit', text: `✓ Meta batida! Média das últimas ${g.needGames} partidas no alvo. Escolha a próxima.` }) : null,
+      h('table', { class: 'pg-table' }, [
+        h('tr', {}, [h('td', { text: 'Antes da meta (10 partidas)' }), h('td', { class: 'me', text: g.baseline === null ? '—' : `${g.baseline}${g.unit}` })]),
+        h('tr', {}, [h('td', { text: `Média desde o início (${g.games} partidas)` }), h('td', { class: 'me', text: g.average === null ? '—' : `${g.average}${g.unit}` })]),
+        h('tr', {}, [h('td', { text: 'Última partida' }), h('td', { class: 'me', text: g.last === null ? '—' : `${g.last}${g.unit} ${g.lastHit ? '✓' : '✗'}` })]),
+        h('tr', {}, [h('td', { text: 'Partidas no alvo' }), h('td', { class: 'me', text: `${g.hits} de ${g.games}` })])
+      ]),
+      g.baseline !== null && g.average !== null ? progressBar(pct) : null,
+      g.baseline !== null && g.average !== null ? h('div', { class: 'muted small', text: `${pct.toFixed(0)}% do caminho entre ${g.baseline}${g.unit} e ${g.target}${g.unit}` }) : null,
+      g.points.length
+        ? sparkline({ label: g.label, points: g.points.map((p) => ({ ...p, ref: g.target })) }, 'alvo')
+        : h('div', { class: 'muted', text: 'Jogue uma competitiva: o progresso aparece aqui quando a partida acabar.' }),
+      g.points.length ? h('div', { class: 'legend' }, [h('span', { class: 'key key-line' }), 'você', h('span', { class: 'key key-ref' }), 'alvo']) : null,
+      h('div', { class: 'label', text: 'Como treinar' }),
+      h('ul', { class: 'pg-tips' }, g.drills.map((t) => h('li', { text: t }))),
+      h('div', { class: 'goal-actions' }, [
+        h('button', { class: 'btn', text: 'Trocar meta', onclick: () => { stats.pickingGoal = true; renderStats(); } }),
+        h('button', { class: 'btn', text: 'Encerrar meta', onclick: () => applyGoal(window.api.clearGoal()) })
+      ])
+    ];
+    return kids;
+  }
+
+  const VIEWS = {
+    overview: (res) => overviewView(res.overview),
+    last: (res) => lastView(res.last, res.goal),
+    trend: (res) => trendView(res.trends),
+    maps: mapsView,
+    deaths: deathsView,
+    duels: duelsView,
+    economy: economyView,
+    goal: goalView
+  };
+
+  function renderStats() {
+    for (const t of Object.keys(VIEWS)) $(`tab-${t}`).classList.toggle('active', stats.tab === t);
+    const body = $('stats-body');
+    const res = stats.res;
+    if (stats.loading && !res) return body.replaceChildren(h('div', { class: 'empty', text: 'Buscando suas partidas…' }));
+    if (!res) return body.replaceChildren();
+    if (!res.ok) return body.replaceChildren(h('div', { class: 'error', text: res.error }));
+    body.replaceChildren(...VIEWS[stats.tab](res).filter(Boolean));
+  }
+
+  async function refreshStats() {
+    stats.loading = true;
+    $('btn-refresh').disabled = true;
+    renderStats();
+    stats.res = await window.api.getStats();
+    stats.loading = false;
+    $('btn-refresh').disabled = false;
+    renderStats();
+  }
+
+  for (const t of Object.keys(VIEWS)) $(`tab-${t}`).addEventListener('click', () => { stats.tab = t; renderStats(); });
+  $('btn-refresh').addEventListener('click', refreshStats);
+  // partida acabou: abre direto na última partida
+  window.api.onStats((res) => { stats.res = res; stats.tab = 'last'; renderStats(); });
+  refreshStats();
+
+  // ---------- carga ----------
+  async function load() {
+    const res = await window.api.getData();
+    state.config = res.config;
+    state.data = res.data && res.data.maps ? res.data : { maps: [], agents: {} };
+    state.errors = res.errors || [];
+    state.hotkeyOk = res.hotkeyOk;
+    state.detector = res.detector;
+
+    const agents = Object.keys(state.data.agents || {});
+    const wanted = store.get('agent', state.config.agent);
+    state.agent = agents.includes(wanted) ? wanted
+      : agents.includes(state.config.agent) ? state.config.agent
+      : agents[0] || null;
+
+    const ids = state.data.maps.map((m) => m.id);
+    const savedMap = store.get('map', null);
+    if (!ids.includes(state.map)) {
+      state.map = ids.includes(savedMap) ? savedMap
+        : (state.data.maps.find((m) => m.inRotation) || state.data.maps[0] || {}).id || null;
+    }
+
+    renderErrors();
+    renderAgent();
+    renderMaps();
+    renderFilters();
+    renderList();
+    applyDetected();
+    renderFooter();
+  }
+
+  window.api.onDetector((s) => {
+    state.detector = s;
+    applyDetected();
+    renderFooter();
+  });
+
+  $('agent').addEventListener('change', (e) => {
+    state.agent = e.target.value;
+    store.set('agent', state.agent);
+    renderAgent();
+    renderMaps();
+    renderFilters();
+    renderList();
+  });
+  $('btn-reload').addEventListener('click', load);
+  $('btn-hide').addEventListener('click', () => window.api.hide());
+  $('btn-quit').addEventListener('click', () => window.api.quit());
+  $('opacity').addEventListener('input', (e) => window.api.setOpacity(Number(e.target.value) / 100));
+
+  load();
+})();

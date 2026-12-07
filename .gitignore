@@ -1,0 +1,10 @@
+node_modules/
+# sua chave da HenrikDev e Riot ID
+config.json
+# dados locais
+data/history.json
+data/goal.json
+data/maps-cache.json
+detector.log
+*.tmp
+*.bak

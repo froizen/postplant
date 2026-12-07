@@ -1,0 +1,18 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  getData: () => ipcRenderer.invoke('get-data'),
+  hide: () => ipcRenderer.send('hide'),
+  quit: () => ipcRenderer.send('quit'),
+  setOpacity: (v) => ipcRenderer.send('set-opacity', v),
+  onDetector: (cb) => ipcRenderer.on('detector', (_e, s) => cb(s)),
+  saveLineup: (p) => ipcRenderer.invoke('save-lineup', p),
+  deleteLineup: (p) => ipcRenderer.invoke('delete-lineup', p),
+  setVerified: (p) => ipcRenderer.invoke('set-verified', p),
+  setInRotation: (p) => ipcRenderer.invoke('set-in-rotation', p),
+  getStats: () => ipcRenderer.invoke('get-stats'),
+  setGoal: (g) => ipcRenderer.invoke('set-goal', g),
+  clearGoal: () => ipcRenderer.invoke('clear-goal'),
+  onStats: (cb) => ipcRenderer.on('stats', (_e, r) => cb(r)),
+  openExternal: (url) => ipcRenderer.send('open-external', url)
+});
