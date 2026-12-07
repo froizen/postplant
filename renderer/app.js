@@ -481,14 +481,15 @@
     return kids;
   }
 
-  function overviewView(o) {
+  function overviewView(o, rr) {
     return [
       h('div', { class: 'pg-summary' }, [
         h('span', { class: 'badge', text: `últimas ${o.matches} competitivas` }),
         h('span', { class: 'badge', title: 'Partidas guardadas que formam a base de comparação', text: `base: ${o.stored} partidas` }),
         h('span', { class: 'badge ok', text: `${o.wins}V` }),
         h('span', { class: 'badge warn', text: `${o.losses}D` }),
-        h('span', { class: 'badge', text: o.myTier })
+        h('span', { class: 'badge', text: o.myTier }),
+        rr && rr.today ? h('span', { class: 'badge ' + (rr.today.change >= 0 ? 'ok' : 'warn'), text: `hoje: ${signed(rr.today.change)} RR` }) : null
       ]),
       h('div', { class: 'roles' }, o.roles.map((g) =>
         h('div', { class: 'muted small', text: `${g.role}: ${g.games} partida(s) (${g.agents.join(', ')}). Comparado com ${g.vs} (${g.samples} amostras)` }))),
@@ -564,7 +565,8 @@
   function sparkline(serie, refName = 'média') {
     const W = 340, H = 76, PX = 8, PY = 13; // PY: espaço pros números em cima e embaixo
     const pts = serie.points;
-    const vals = pts.flatMap((p) => [p.value, p.ref]);
+    const hasRef = pts.every((p) => typeof p.ref === 'number');
+    const vals = pts.flatMap((p) => (hasRef ? [p.value, p.ref] : [p.value]));
     let lo = Math.min(...vals), hi = Math.max(...vals);
     if (hi === lo) { hi += 1; lo -= 1; }
     const x = (i) => PX + (pts.length === 1 ? (W - 2 * PX) / 2 : (i * (W - 2 * PX)) / (pts.length - 1));
@@ -574,7 +576,7 @@
 
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'spark', role: 'img', 'aria-label': `${serie.label} nas últimas ${pts.length} partidas` }, [
       s('line', { x1: PX, x2: W - PX, y1: H - PY, y2: H - PY, class: 'spark-axis' }),
-      s('path', { d: path('ref'), class: 'spark-ref' }),
+      hasRef ? s('path', { d: path('ref'), class: 'spark-ref' }) : null,
       s('path', { d: path('value'), class: 'spark-line' }),
       ...pts.map((p, i) => s('circle', { cx: x(i), cy: y(p.value), r: i === last ? 4 : 2.2, class: i === last ? 'spark-last' : 'spark-pt' }))
     ]);
@@ -586,11 +588,11 @@
       svg.append(s('text', {
         x: x(i), y: isMin ? y(pts[i].value) + 11 : y(pts[i].value) - 6, class: 'spark-val',
         'text-anchor': i === last ? 'end' : i === 0 ? 'start' : 'middle'
-      }, String(pts[i].value)));
+      }, String(pts[i].text ?? pts[i].value)));
     }
     // alvo de hover maior que o ponto
     pts.forEach((p, i) => {
-      const lines = [`${serie.label}: ${p.value}`, `${refName}: ${p.ref}`, `${shortDate(p.date)} · ${p.map} · ${p.agent}`, p.won ? 'Vitória' : 'Derrota'];
+      const lines = serie.tip ? serie.tip(p) : [`${serie.label}: ${p.value}`, `${refName}: ${p.ref}`, `${shortDate(p.date)} · ${p.map} · ${p.agent}`, p.won ? 'Vitória' : 'Derrota'];
       const hit = s('g', { class: 'spark-hit' }, [
         s('rect', { x: x(i) - (W - 2 * PX) / pts.length / 2, y: 0, width: (W - 2 * PX) / pts.length, height: H, fill: 'transparent' }),
         s('circle', { cx: x(i), cy: y(p.value), r: 4.5, class: 'spark-dot' })
@@ -651,7 +653,47 @@
     return [
       h('div', { class: 'muted small', text: `Todas as ${res.stored} partidas guardadas.` }),
       ...breakdownTable('Por mapa', res.maps),
-      ...breakdownTable('Por agente', res.agents)
+      ...breakdownTable('Por agente', res.agents),
+      ...sidesBlock(res.sides),
+      ...agentByMapBlock(res.agentByMap)
+    ];
+  }
+
+  // % com cor: abaixo de 45 vermelho, 55+ verde (rounds no title)
+  const pctCell = (v, n) => h('td', { class: v === null ? '' : v < 45 ? 'rr-down' : v >= 55 ? 'rr-up' : '', title: `${n} rounds`, text: v === null ? '—' : `${v}%` });
+
+  function sidesBlock(sd) {
+    if (!sd) return [];
+    const tr = (r, cls) => h('tr', { class: cls || '' }, [
+      h('td', { text: r.name }), pctCell(r.atk, r.atkN), pctCell(r.def, r.defN), pctCell(r.post, r.postN), pctCell(r.ret, r.retN)
+    ]);
+    return [
+      h('div', { class: 'label', text: 'Ataque x defesa (rounds ganhos pelo seu time)' }),
+      h('div', { class: 'muted small', text: `Pós-plant: você atacava e plantaram. Retake: você defendia e plantaram. Nos seus lobbies, quem planta ganha ${sd.lobbyPost}% desses rounds. ${sd.games} partidas; passe o mouse pra ver quantos rounds.` }),
+      h('table', { class: 'pg-table' }, [
+        h('tr', {}, ['', 'Ataque', 'Defesa', 'Pós-plant', 'Retake'].map((t) => h('th', { text: t }))),
+        ...sd.rows.map((r) => tr(r)),
+        tr(sd.all, 'total')
+      ]),
+      ...(sd.tips.length ? [h('ul', { class: 'pg-tips' }, sd.tips.map((t) => h('li', { text: t })))] : [])
+    ];
+  }
+
+  function agentByMapBlock(list) {
+    if (!list || !list.length) return [];
+    return [
+      h('div', { class: 'label', text: 'Melhor agente em cada mapa' }),
+      h('div', { class: 'muted small', text: 'Por vitórias, depois ACS. Só agentes com 2+ partidas no mapa; pouca partida ainda é palpite.' }),
+      h('table', { class: 'pg-table' }, [
+        h('tr', {}, ['', 'Agente', 'Jogos', 'Vit.%', 'ACS'].map((t) => h('th', { text: t }))),
+        ...list.map((m) => h('tr', {}, [
+          h('td', { text: m.map }),
+          h('td', { class: 'me' }, [m.best.agent, m.others.length ? h('span', { class: 'detail', text: ` (vs ${m.others.map((o) => `${o.agent} ${o.winRate}%`).join(', ')})` }) : null]),
+          h('td', { text: String(m.best.games) }),
+          h('td', { text: `${m.best.winRate}%` }),
+          h('td', { text: String(m.best.acs) })
+        ]))
+      ])
     ];
   }
 
@@ -840,9 +882,71 @@
     return kids;
   }
 
+  // ---------- rank e RR ----------
+  const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
+  const rrClass = (n) => (n > 0 ? 'rr-up' : n < 0 ? 'rr-down' : '');
+  const dayName = (key) => {
+    const [y, m, d] = key.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return `${dt.toLocaleDateString('pt-BR', { weekday: 'short' })} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+  };
+
+  function dayCard(title, d) {
+    return [
+      h('div', { class: 'label', text: title }),
+      h('div', { class: 'rr-day' }, [
+        h('div', { class: 'rr-big ' + rrClass(d.change), text: `${signed(d.change)} RR` }),
+        h('div', { class: 'muted small', text: `${d.games} partida(s) · ${d.wins}V ${d.losses}D · terminou em ${d.end}` })
+      ]),
+      h('table', { class: 'pg-table' }, [
+        h('tr', {}, [h('th', { text: '' }), h('th', { text: 'Agente' }), h('th', { text: '' }), h('th', { text: 'RR' })]),
+        ...d.matches.map((g) => h('tr', {}, [
+          h('td', { text: g.map || '—' }),
+          h('td', { text: g.agent || '—' }),
+          h('td', { class: g.won ? 'rr-up' : 'rr-down', text: g.won ? 'V' : 'D' }),
+          h('td', { class: 'me ' + rrClass(g.change), text: signed(g.change) })
+        ]))
+      ])
+    ];
+  }
+
+  function rankView(res) {
+    const r = res.rr;
+    if (!r) return [h('div', { class: 'empty', text: 'Sem dados de RR ainda. Clique em ↻.' })];
+    const t = r.today;
+    return [
+      h('div', { class: 'pg-summary' }, [
+        h('span', { class: 'badge', text: r.current }),
+        h('span', { class: 'badge ' + (t ? (t.change >= 0 ? 'ok' : 'warn') : ''), text: t ? `hoje: ${signed(t.change)} RR` : 'hoje: sem partidas' })
+      ]),
+      h('div', { class: 'muted small', text: 'O dia de jogatina vira às 6 h: partidas de madrugada contam no dia anterior.' }),
+      ...(t ? dayCard('Hoje', t) : r.days[0] ? dayCard(`Último dia (${dayName(r.days[0].key)})`, r.days[0]) : []),
+      h('div', { class: 'label', text: 'Dias anteriores' }),
+      h('table', { class: 'pg-table' }, [
+        h('tr', {}, [h('th', { text: '' }), h('th', { text: 'Partidas' }), h('th', { text: 'V-D' }), h('th', { text: 'RR' })]),
+        ...r.days.map((d) => h('tr', {}, [
+          h('td', { text: dayName(d.key) }),
+          h('td', { text: String(d.games) }),
+          h('td', { text: `${d.wins}-${d.losses}` }),
+          h('td', { class: 'me ' + rrClass(d.change), text: signed(d.change) })
+        ]))
+      ]),
+      h('div', { class: 'trend' }, [
+        h('div', { class: 'trend-head' }, [h('b', { text: 'RR nas últimas partidas' }), h('span', { class: 'trend-dir', text: r.current })]),
+        sparkline({
+          label: 'RR',
+          points: r.series,
+          tip: (p) => [p.rank, `${signed(p.change)} RR · ${p.won ? 'Vitória' : 'Derrota'}`, `${shortDate(p.date)} · ${p.map || ''}${p.agent ? ' · ' + p.agent : ''}`]
+        })
+      ]),
+      h('div', { class: 'muted small', text: `${r.stored} partidas com RR guardadas. A API só devolve as últimas 20; o resto o app vai juntando.` })
+    ];
+  }
+
   const VIEWS = {
-    overview: (res) => overviewView(res.overview),
-    last: (res) => lastView(res.last, res.goal),
+    overview: (res) => overviewView(res.overview, res.rr),
+    rank: rankView,
+    last: (res) => (res.last ? lastView(res.last, res.goal) : [h('div', { class: 'empty', text: 'A última partida precisa da API. Tente ↻ em 1 minuto.' })]),
     trend: (res) => trendView(res.trends),
     maps: mapsView,
     deaths: deathsView,
@@ -858,7 +962,7 @@
     if (stats.loading && !res) return body.replaceChildren(h('div', { class: 'empty', text: 'Buscando suas partidas…' }));
     if (!res) return body.replaceChildren();
     if (!res.ok) return body.replaceChildren(h('div', { class: 'error', text: res.error }));
-    const kids = VIEWS[stats.tab](res).filter(Boolean);
+    const kids = [res.warning ? h('div', { class: 'warn-line', text: res.warning }) : null, ...VIEWS[stats.tab](res)].filter(Boolean);
     body.replaceChildren(...(FULL ? groupForFull(kids) : kids));
   }
 

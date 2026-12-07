@@ -12,6 +12,8 @@ migrateData();
 const store = createStore(DATA_DIR);
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const GOAL_FILE = path.join(DATA_DIR, 'goal.json');
+const RR_FILE = path.join(DATA_DIR, 'rr.json');
+const loadRR = () => { try { return JSON.parse(fs.readFileSync(RR_FILE, 'utf8')); } catch { return []; } };
 let lastHistory = [];
 
 // Copia (não move) o que estava na pasta do projeto, só se ainda não existir aqui.
@@ -22,7 +24,7 @@ function migrateData() {
   const files = [[path.join(old, 'lineups.json'), 'lineups.json']];
   if (!process.env.VL_DATA_DIR) {
     files.push([path.join(ROOT, 'config.json'), 'config.json'], [path.join(old, 'img'), 'img'],
-      ...['history.json', 'goal.json', 'maps-cache.json', 'history.old.json', 'goal.old.json']
+      ...['history.json', 'goal.json', 'maps-cache.json', 'history.old.json', 'goal.old.json', 'rr.json']
         .map((f) => [path.join(old, f), f]));
   }
   for (const [from, to] of files) {
@@ -79,11 +81,21 @@ async function getMapsData() {
 // Geral (últimas 10) + última partida, numa chamada só da API
 async function getStats() {
   try {
-    const matches = await postgame.fetchMatches(config, 10);
-    let history = postgame.mergeHistory(postgame.loadHistory(HISTORY_FILE),
-      matches.map((m) => postgame.summarize(m, config.riotId)));
-    // base pequena: busca partidas mais antigas (3 chamadas extras, só até ter 40)
-    for (let start = 10; history.length < 40 && start <= 30; start += 10) {
+    // API fora ou no limite: segue com o que está guardado e avisa (só falha se não tiver nada)
+    let matches = [];
+    let warning = null;
+    let history = postgame.loadHistory(HISTORY_FILE);
+    try {
+      matches = await postgame.fetchMatches(config, 10);
+    } catch (e) {
+      if (!history.length) throw e;
+      warning = `Não deu pra buscar partidas novas (${e.message}). Mostrando as ${history.length} guardadas.`;
+    }
+    history = postgame.mergeHistory(history, matches.map((m) => postgame.summarize(m, config.riotId)));
+    // base pequena, ou partidas antigas sem dado de lado (ataque/defesa): busca de novo as
+    // mais antigas (até 3 chamadas extras, até ter 40 completas)
+    const needOlder = () => history.length < 40 || history.slice(0, 40).some((e) => !e.sides);
+    for (let start = 10; matches.length && needOlder() && start <= 30; start += 10) {
       let older = [];
       try { older = await postgame.fetchMatches(config, 10, start); } catch { break; }
       if (!older.length) break;
@@ -91,19 +103,32 @@ async function getStats() {
     }
     postgame.saveHistory(HISTORY_FILE, history);
     lastHistory = history;
+    // RR: se a API falhar, usa o que já está guardado
+    let rr = loadRR();
+    try {
+      rr = postgame.mergeRR(rr, await postgame.fetchRR(config));
+      const tmp = RR_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(rr), 'utf8');
+      fs.renameSync(tmp, RR_FILE);
+    } catch { /* segue sem atualizar o RR */ }
     const { _baselines, ...overview } = postgame.overview(history);
-    const last = postgame.analyze(matches[0], config.riotId, _baselines);
-    lastShownMatch = last.matchId;
+    // "Última" precisa da partida completa da API: sem ela, a aba fica vazia
+    const last = matches.length ? postgame.analyze(matches[0], config.riotId, _baselines) : null;
+    if (last) lastShownMatch = last.matchId;
     const maps = postgame.breakdown(history, 'map');
     const agents = postgame.breakdown(history, 'agent');
     return lastStats = {
-      ok: true, overview, last,
+      ok: true, warning, overview, last,
       trends: postgame.trends(history),
       maps: { rows: maps, ...postgame.highlights(maps) },
       agents: { rows: agents, ...postgame.highlights(agents) },
       deathMaps: postgame.deathMaps(history, await getMapsData()),
       duels: postgame.duels(history),
       economy: postgame.economy(history),
+      sides: postgame.sides(history),
+      agentByMap: postgame.agentByMap(history),
+      rr: postgame.rrSummary(rr, history),
+      lastRR: last ? (rr.find((e) => e.matchId === last.matchId) || {}).change : undefined,
       goal: postgame.goalProgress(history, loadGoal()),
       goalSuggestion: postgame.suggestGoal(overview),
       goalOptions: postgame.goalOptions(),
@@ -128,8 +153,8 @@ function pollPostgame(tries = 20) {
     const res = await getStats();
     for (const w of [win, dash]) if (w && !w.isDestroyed()) w.webContents.send('stats', { ...res, justFinished: true });
     showWindow();
-    if (res.ok && Notification.isSupported()) {
-      const n = new Notification({ ...postgame.notifyText(res.last, res.goal), icon: nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png')) });
+    if (res.ok && res.last && Notification.isSupported()) {
+      const n = new Notification({ ...postgame.notifyText(res.last, res.goal, res.lastRR), icon: nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png')) });
       n.on('click', () => { showWindow(); win.focus(); });
       n.show();
     }
@@ -214,6 +239,7 @@ function saveSettings(p) {
   if (accountChanged) {
     archive(HISTORY_FILE);
     archive(GOAL_FILE);
+    archive(RR_FILE);
     lastHistory = [];
   }
   config = { ...config, ...next };

@@ -285,3 +285,15 @@ body.full .dm-dot { r: .9; }
 }
 .spark-tip b { display: block; color: var(--text); font-size: 13px; }
 body.full .spark { height: 130px; }
+
+/* rank e RR */
+.tabs { grid-template-columns: repeat(5, 1fr); }
+.rr-up { color: var(--ok); }
+.rr-down { color: var(--accent); }
+.pg-table td.me.rr-up { color: var(--ok); }
+.pg-table td.me.rr-down { color: var(--accent); }
+.rr-day { background: var(--panel); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.rr-big { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pg-table tr.total td { font-weight: 700; border-top: 2px solid var(--line); }
+.warn-line { background: #3b3220; color: #ffc857; border-radius: 8px; padding: 6px 9px; font-size: 12px; margin-bottom: 8px; }
+body.full .warn-line { grid-column: 1 / -1; margin: 0; }

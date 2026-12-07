@@ -42,6 +42,74 @@ async function fetchMatches({ henrikKey, riotId }, size, start = 0) {
 
 const fetchLastMatch = async (cfg) => (await fetchMatches(cfg, 1))[0];
 
+// ---------- RR (pontos de rank) ----------
+// Últimas ~20 competitivas com o RR ganho/perdido. Só dados seus.
+async function fetchRR({ henrikKey, riotId }) {
+  if (!henrikKey) throw new Error('Falta a chave da API (abra as configurações no ⚙)');
+  const [name, tag] = splitRiotId(riotId);
+  const n = encodeURIComponent(name);
+  const t = encodeURIComponent(tag);
+  if (!regionCache || regionCache.riotId !== riotId) {
+    regionCache = { riotId, region: (await api(henrikKey, `/valorant/v2/account/${n}/${t}`)).region };
+  }
+  const data = await api(henrikKey, `/valorant/v2/mmr-history/${regionCache.region}/pc/${n}/${t}`);
+  return (data.history || []).filter((h) => h.match_id && h.date).map((h) => ({
+    matchId: h.match_id, date: h.date, rr: h.rr, change: h.last_change, elo: h.elo,
+    tierId: h.tier && h.tier.id, map: h.map && h.map.name
+  }));
+}
+
+const MAX_RR = 500;
+function mergeRR(old, list) {
+  const byId = new Map((old || []).map((e) => [e.matchId, e]));
+  for (const e of list || []) if (e && e.matchId) byId.set(e.matchId, e);
+  return [...byId.values()].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)).slice(0, MAX_RR);
+}
+
+// "Dia de jogatina": vira às 6 h da manhã, pra madrugada contar no dia anterior
+const DAY_START_H = 6;
+function playDay(iso) {
+  const d = new Date(Date.parse(iso) - DAY_START_H * 3600 * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const rankText = (e) => `${tierName(e.tierId) || 'Sem rank'} · ${e.rr} RR`;
+
+// rr: mergeRR (mais recente primeiro); history: partidas guardadas (agente, vitória)
+function rrSummary(rr, history, now = new Date()) {
+  if (!rr || !rr.length) return null;
+  const byMatch = new Map((history || []).map((e) => [e.id, e]));
+  const games = rr.map((e) => {
+    const m = byMatch.get(e.matchId);
+    return { ...e, rank: rankText(e), agent: m ? m.mine.agent : null, won: m ? m.mine.won : e.change > 0 };
+  });
+  const days = new Map();
+  for (const g of games) {
+    const k = playDay(g.date);
+    if (!days.has(k)) days.set(k, []);
+    days.get(k).push(g);
+  }
+  const all = [...days.entries()].map(([key, list]) => ({
+    key,
+    games: list.length,
+    wins: list.filter((g) => g.won).length,
+    losses: list.filter((g) => !g.won).length,
+    change: list.reduce((a, g) => a + (g.change || 0), 0),
+    end: list[0].rank,
+    matches: list.map((g) => ({ date: g.date, map: g.map, agent: g.agent, won: g.won, change: g.change, rank: g.rank }))
+  }));
+  const todayKey = playDay(now.toISOString());
+  return {
+    current: games[0].rank,
+    today: all.find((d) => d.key === todayKey) || null,
+    days: all.filter((d) => d.key !== todayKey).slice(0, 7),
+    stored: rr.length,
+    // gráfico: valor = elo (rank*100 + RR, sobe e desce contínuo), texto = RR
+    series: games.slice(0, 30).reverse().map((g) => ({
+      value: g.elo, text: String(g.rr), rank: g.rank, change: g.change, date: g.date, map: g.map, agent: g.agent, won: g.won
+    }))
+  };
+}
+
 // shortcut: lista fixa (valorant-api.com, dez/2026); agente novo fica sem função e cai na comparação por elo, até ser adicionado aqui
 const ROLES = {
   Duelista: ['Jett', 'Phoenix', 'Reyna', 'Raze', 'Yoru', 'Neon', 'Iso', 'Waylay', 'Hush'],
@@ -380,8 +448,94 @@ function summarize(match, riotId) {
     // armas: só as suas, [rounds com a arma, abates]
     mine: { ...slim(stats.get(me.puuid)), won: !!(t && t.won), weapons: stats.get(me.puuid).weapons },
     others: [...stats.values()].filter((s) => s.puuid !== me.puuid).map(slim),
-    deaths: myDeaths(match, me)
+    deaths: myDeaths(match, me),
+    sides: mySides(match, me)
   };
+}
+
+// Rounds do seu time por lado. Pós-plant: você atacava e a spike foi plantada.
+// Retake: você defendia e a spike foi plantada.
+function mySides(match, me) {
+  const out = { atkN: 0, atkW: 0, defN: 0, defW: 0, postN: 0, postW: 0, retN: 0, retW: 0 };
+  for (const r of match.rounds || []) {
+    if (!r.winning_team || !r.winning_team_role) continue;
+    const won = r.winning_team === me.team_id;
+    const atk = (r.winning_team_role === 'Attacker') === won;
+    if (atk) { out.atkN++; if (won) out.atkW++; } else { out.defN++; if (won) out.defW++; }
+    if (r.plant) {
+      if (atk) { out.postN++; if (won) out.postW++; } else { out.retN++; if (won) out.retW++; }
+    }
+  }
+  return out;
+}
+
+// Ataque x defesa por mapa, pós-plant e retake. Referência dos dois últimos: todos os rounds
+// com plant das suas partidas (os dois times), o "normal" do seu nível.
+const SIDE_MIN_ROUNDS = 12;
+const pct = (w, n) => (n ? Math.round((100 * w) / n) : null);
+function sides(history) {
+  const withSides = history.filter((e) => e.sides);
+  if (!withSides.length) return null;
+  const add = (a, b) => { for (const k of Object.keys(b)) a[k] = (a[k] || 0) + b[k]; return a; };
+  const byMap = new Map();
+  const total = {};
+  for (const e of withSides) {
+    if (!byMap.has(e.map)) byMap.set(e.map, { games: 0 });
+    const m = byMap.get(e.map);
+    m.games++;
+    add(m, e.sides);
+    add(total, e.sides);
+  }
+  // rounds com plant (os dois times): atacante ganhou = seus pós-plant ganhos + retakes que você perdeu
+  const plants = total.postN + total.retN;
+  const lobbyPost = plants ? pct(total.postW + (total.retN - total.retW), plants) : null;
+  const row = (name, m) => ({
+    name, games: m.games, atk: pct(m.atkW, m.atkN), atkN: m.atkN, def: pct(m.defW, m.defN), defN: m.defN,
+    post: pct(m.postW, m.postN), postN: m.postN, ret: pct(m.retW, m.retN), retN: m.retN
+  });
+  const rows = [...byMap.entries()].map(([name, m]) => row(name, m)).sort((a, b) => b.games - a.games);
+  const tips = [];
+  for (const r of rows) {
+    if (r.atkN < SIDE_MIN_ROUNDS || r.defN < SIDE_MIN_ROUNDS) continue;
+    const [weak, wv, sv] = r.atk < r.def ? ['ataque', r.atk, r.def] : ['defesa', r.def, r.atk];
+    if (wv < 45 && sv - wv >= 15) {
+      tips.push(`Em ${r.name} você ganha só ${wv}% dos rounds de ${weak} (e ${sv}% no outro lado). ${weak === 'ataque'
+        ? 'Combine a execução com o time: entrem juntos no mesmo site com as habilidades, em vez de um de cada vez.'
+        : 'Reveja seu setup de defesa nesse mapa: posição que não morre sozinha no início e rotação mais cedo quando o site cai.'}`);
+    }
+  }
+  const all = row('Todos os mapas', { ...total, games: withSides.length });
+  if (lobbyPost !== null && all.postN >= 10 && all.post <= lobbyPost - 10) {
+    tips.push(`Depois de plantar, seu time ganha ${all.post}% dos rounds (nos seus lobbies, ${lobbyPost}%). No pós-plant, segure ângulos que vejam a spike de longe e jogue o tempo: quem precisa ir até a spike é a defesa.`);
+  }
+  if (lobbyPost !== null && all.retN >= 10 && all.ret <= 100 - lobbyPost - 10) {
+    tips.push(`Quando plantam no seu site, seu time recupera ${all.ret}% dos rounds (nos seus lobbies, ${100 - lobbyPost}%). Espere o time pra entrar junto no retake e use habilidade pra limpar os ângulos do pós-plant.`);
+  }
+  return { games: withSides.length, rows, all, lobbyPost, lobbyRet: lobbyPost === null ? null : 100 - lobbyPost, tips: tips.slice(0, 3) };
+}
+
+// Com qual agente você rende melhor em cada mapa (só agentes com 2+ partidas no mapa)
+function agentByMap(history) {
+  const byMap = new Map();
+  for (const e of history) {
+    const key = `${e.map}|${e.mine.agent}`;
+    if (!byMap.has(key)) byMap.set(key, { map: e.map, agent: e.mine.agent, games: 0, wins: 0, acs: 0 });
+    const a = byMap.get(key);
+    a.games++;
+    if (e.mine.won) a.wins++;
+    a.acs += e.mine.acs;
+  }
+  const maps = new Map();
+  for (const a of byMap.values()) {
+    if (a.games < 2) continue;
+    const r = { agent: a.agent, games: a.games, winRate: pct(a.wins, a.games), acs: Math.round(a.acs / a.games) };
+    if (!maps.has(a.map)) maps.set(a.map, []);
+    maps.get(a.map).push(r);
+  }
+  return [...maps.entries()].map(([map, list]) => {
+    list.sort((x, y) => y.winRate - x.winRate || y.acs - x.acs);
+    return { map, best: list[0], others: list.slice(1) };
+  }).sort((a, b) => a.map.localeCompare(b.map));
 }
 
 // Suas mortes: onde morreu (coordenadas do jogo), de onde veio o tiro, lado e tempo no round
@@ -1000,7 +1154,7 @@ function analyze(match, riotId, context) {
 }
 
 // Texto da notificação do Windows quando uma partida nova é analisada
-function notifyText(last, goal) {
+function notifyText(last, goal, rrChange) {
   const acs = last.rows.find((r) => r.key === 'acs');
   const lines = [`${last.map} · ${last.agent} · K/D/A ${last.kda}${acs ? ` · ACS ${acs.me} (${acs.pos}º do lobby)` : ''}`];
   if (goal && goal.lastHit !== null && Date.parse(last.startedAt) >= Date.parse(goal.startedAt)) {
@@ -1013,7 +1167,8 @@ function notifyText(last, goal) {
   } else {
     lines.push('Nada abaixo da média nessa partida.');
   }
-  return { title: `${last.won ? 'Vitória' : 'Derrota'} ${last.score}`, body: lines.join('\n') };
+  const rr = typeof rrChange === 'number' ? ` · ${rrChange > 0 ? '+' : ''}${rrChange} RR` : '';
+  return { title: `${last.won ? 'Vitória' : 'Derrota'} ${last.score}${rr}`, body: lines.join('\n') };
 }
 
-module.exports = { notifyText, fetchMatches, fetchLastMatch, fetchMapsData, deathMaps, duels, economy, suggestGoal, validateGoal, goalProgress, goalOptions, analyze, overview, trends, breakdown, highlights, summarize, mergeHistory, loadHistory, saveHistory, playerStats, tierName, ROLE_OF };
+module.exports = { sides, agentByMap, fetchRR, mergeRR, rrSummary, playDay, notifyText, fetchMatches, fetchLastMatch, fetchMapsData, deathMaps, duels, economy, suggestGoal, validateGoal, goalProgress, goalOptions, analyze, overview, trends, breakdown, highlights, summarize, mergeHistory, loadHistory, saveHistory, playerStats, tierName, ROLE_OF };

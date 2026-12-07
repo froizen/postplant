@@ -141,4 +141,32 @@ const nt = notifyText(lastN, goalN);
 assert.strictEqual(nt.title, 'Vitória 13-9');
 assert.deepStrictEqual(nt.body.split('\n'), ['Bind · Sova · K/D/A 20/12/5 · ACS 254 (2º do lobby)', 'Meta HS%: 18% ✗ não bateu', 'Mira: HS% de 15%.']);
 assert.strictEqual(notifyText(lastN, { ...goalN, startedAt: '2031-02-01T00:00:00Z' }).body.split('\n').length, 2);
+// lados: round 0 A venceu atacando com plant (me no A: pós-plant ganho); round 1 B venceu defendendo
+const { sides, agentByMap } = require('./postgame');
+const m4 = JSON.parse(JSON.stringify(match));
+m4.rounds = [{ winning_team: 'A', winning_team_role: 'Attacker', plant: { site: 'A' } }, { winning_team: 'B', winning_team_role: 'Defender' }];
+const sd4 = summarize(m4, 'me#t').sides;
+assert.deepStrictEqual(sd4, { atkN: 2, atkW: 1, defN: 0, defW: 0, postN: 1, postW: 1, retN: 0, retW: 0 });
+const sdAll = sides([{ ...e1, sides: sd4 }, { ...e1, id: 'z', sides: undefined }]); // a sem "sides" fica de fora
+assert.strictEqual(sdAll.games, 1);
+assert.deepStrictEqual([sdAll.all.atk, sdAll.all.post, sdAll.lobbyPost], [50, 100, 100]);
+const abm = agentByMap([{ ...e1, mine: { ...e1.mine, agent: 'Sova', won: true, acs: 200 } }, { ...e1, id: 'q', mine: { ...e1.mine, agent: 'Sova', won: false, acs: 300 } }, { ...e1, id: 'w', mine: { ...e1.mine, agent: 'Fade', won: true } }]);
+assert.deepStrictEqual([abm[0].map, abm[0].best.agent, abm[0].best.winRate, abm[0].best.acs], ['Ascent', 'Sova', 50, 250]);
+
+// RR: dia vira às 6 h (local); saldo soma as mudanças; mesma partida não duplica
+const { mergeRR, rrSummary, playDay } = require('./postgame');
+const local = (y, mo, d, hh) => new Date(y, mo - 1, d, hh).toISOString();
+assert.strictEqual(playDay(local(2031, 3, 10, 2)), '2031-03-09'); // 2 h da manhã = dia anterior
+assert.strictEqual(playDay(local(2031, 3, 10, 7)), '2031-03-10');
+const rrE = (id, when, change, rr) => ({ matchId: id, date: when, change, rr, elo: 1400 + rr, tierId: 17 });
+const rrList = mergeRR([rrE('a', local(2031, 3, 9, 22), 20, 40)], [
+  rrE('a', local(2031, 3, 9, 22), 20, 40), rrE('b', local(2031, 3, 10, 1), -15, 25), rrE('c', local(2031, 3, 10, 20), 18, 43)
+]);
+assert.deepStrictEqual(rrList.map((e) => e.matchId), ['c', 'b', 'a']);
+const rs = rrSummary(rrList, [], new Date(local(2031, 3, 10, 21)));
+assert.strictEqual(rs.today.games, 1);
+assert.strictEqual(rs.today.change, 18);
+assert.deepStrictEqual([rs.days[0].key, rs.days[0].games, rs.days[0].change], ['2031-03-09', 2, 5]); // 22 h e 1 h da manhã
+assert.strictEqual(rs.current, 'Platina 3 · 43 RR');
+assert.strictEqual(notifyText(lastN, null, -13).title, 'Vitória 13-9 · -13 RR');
 console.log('ok');
