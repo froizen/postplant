@@ -5,7 +5,7 @@ Janelinha sempre no topo que mostra suas estatísticas de competitiva comparadas
 ## Como rodar (Windows)
 
 1. Instale o [Node.js](https://nodejs.org) (versão LTS).
-2. Copie `config.example.json` para `config.json` e preencha `henrikKey` (chave grátis em https://api.henrikdev.xyz/dashboard/, tipo Standard) e `riotId` (`Nome#TAG`).
+2. Na primeira vez o app abre nas configurações (⚙): preencha seu Riot ID (`Nome#TAG`) e a chave da API (grátis em https://api.henrikdev.xyz/dashboard/, tipo Standard). O ⚙ também troca o atalho e liga/desliga a detecção do fim da partida. Trocar de conta guarda o histórico anterior em `data/history.old.json`.
 3. Num terminal nesta pasta:
    ```
    npm install

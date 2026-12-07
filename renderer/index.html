@@ -13,6 +13,7 @@
     <div class="tools">
       <input id="opacity" type="range" min="40" max="100" value="95" title="Opacidade" />
       <button id="btn-refresh" title="Atualizar estatísticas">↻</button>
+      <button id="btn-settings" title="Configurações">⚙</button>
       <!-- lineups pausados: botões escondidos -->
       <button id="btn-add" title="Novo lineup neste mapa" hidden>+</button>
       <button id="btn-reload" title="Recarregar lineups.json" hidden>↻</button>
@@ -23,6 +24,29 @@
 
   <main>
     <div id="error" class="error" hidden></div>
+
+    <form id="settings" class="settings" autocomplete="off" hidden>
+      <h2>Configurações</h2>
+      <label>Riot ID
+        <input id="s-riotid" type="text" maxlength="42" placeholder="Nome#TAG" required />
+      </label>
+      <label>Chave da API HenrikDev
+        <input id="s-key" type="password" maxlength="200" />
+      </label>
+      <button type="button" id="s-key-link" class="link">Pegar uma chave grátis (tipo Standard)</button>
+      <label>Atalho pra mostrar/esconder
+        <input id="s-hotkey" type="text" maxlength="40" placeholder="F8" />
+      </label>
+      <label class="check">
+        <input id="s-detect" type="checkbox" />
+        Detectar o fim da partida e abrir sozinho (lê o Riot Client no seu PC)
+      </label>
+      <div id="s-error" class="error-inline"></div>
+      <div class="form-actions">
+        <button type="button" id="s-cancel" class="btn">Cancelar</button>
+        <button type="submit" class="btn primary">Salvar</button>
+      </div>
+    </form>
 
     <section id="stats">
       <div class="tabs">

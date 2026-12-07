@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   setVerified: (p) => ipcRenderer.invoke('set-verified', p),
   setInRotation: (p) => ipcRenderer.invoke('set-in-rotation', p),
   getStats: () => ipcRenderer.invoke('get-stats'),
+  saveSettings: (p) => ipcRenderer.invoke('save-settings', p),
   setGoal: (g) => ipcRenderer.invoke('set-goal', g),
   clearGoal: () => ipcRenderer.invoke('clear-goal'),
   onStats: (cb) => ipcRenderer.on('stats', (_e, r) => cb(r)),

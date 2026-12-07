@@ -314,7 +314,7 @@
     const f = $('footer');
     f.replaceChildren();
     if (!state.hotkeyOk) {
-      f.append(h('span', { class: 'warn', text: `Atalho ${state.config.hotkey} indisponível — mude em config.json` }));
+      f.append(h('span', { class: 'warn', text: `Atalho ${state.config.hotkey} indisponível — mude no ⚙` }));
     } else {
       f.append(`${state.config.hotkey} mostra/esconde · ${statusText()}`);
     }
@@ -848,6 +848,47 @@
   window.api.onStats((res) => { stats.res = res; stats.tab = 'last'; renderStats(); });
   refreshStats();
 
+  // ---------- configurações ----------
+  function openSettings() {
+    $('s-riotid').value = state.config.riotId || '';
+    $('s-key').value = '';
+    $('s-key').placeholder = state.hasKey ? 'Salva. Deixe em branco pra manter' : 'Cole a chave aqui';
+    $('s-hotkey').value = state.config.hotkey || 'F8';
+    $('s-detect').checked = state.config.mode !== 'manual';
+    $('s-error').textContent = '';
+    $('settings').hidden = false;
+    $('stats').hidden = true;
+    $('s-riotid').focus();
+  }
+
+  function closeSettings() {
+    $('settings').hidden = true;
+    $('stats').hidden = false;
+  }
+
+  $('btn-settings').addEventListener('click', () => ($('settings').hidden ? openSettings() : closeSettings()));
+  $('s-cancel').addEventListener('click', closeSettings);
+  $('s-key-link').addEventListener('click', () => window.api.openExternal('https://api.henrikdev.xyz/dashboard/'));
+  $('settings').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await window.api.saveSettings({
+      riotId: $('s-riotid').value,
+      henrikKey: $('s-key').value,
+      hotkey: $('s-hotkey').value,
+      detect: $('s-detect').checked
+    });
+    $('s-key').value = '';
+    if (!res.ok) { $('s-error').textContent = res.error; return; }
+    state.config = res.config;
+    state.hasKey = res.hasKey;
+    state.hotkeyOk = res.hotkeyOk;
+    state.detector = res.detector;
+    renderFooter();
+    closeSettings();
+    if (res.accountChanged) flash('Conta trocada. O histórico da anterior ficou em data/history.old.json.');
+    refreshStats();
+  });
+
   // ---------- carga ----------
   async function load() {
     const res = await window.api.getData();
@@ -856,6 +897,7 @@
     state.errors = res.errors || [];
     state.hotkeyOk = res.hotkeyOk;
     state.detector = res.detector;
+    state.hasKey = res.hasKey;
 
     const agents = Object.keys(state.data.agents || {});
     const wanted = store.get('agent', state.config.agent);
@@ -877,6 +919,8 @@
     renderList();
     applyDetected();
     renderFooter();
+    // primeira vez: sem conta configurada, abre direto nas configurações
+    if (!state.hasKey || !state.config.riotId) openSettings();
   }
 
   window.api.onDetector((s) => {

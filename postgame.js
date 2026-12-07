@@ -20,20 +20,22 @@ async function api(key, path) {
 
 function splitRiotId(riotId) {
   const i = String(riotId || '').lastIndexOf('#');
-  if (i <= 0) throw new Error('riotId no config.json precisa ser Nome#TAG');
+  if (i <= 0) throw new Error('Riot ID precisa ser Nome#TAG (abra as configurações no ⚙)');
   return [riotId.slice(0, i).trim(), riotId.slice(i + 1).trim()];
 }
 
-let regionCache = null;
+let regionCache = null; // { riotId, region }
 
 // Últimas competitivas, mais recente primeiro (a API limita a 10 por chamada)
 async function fetchMatches({ henrikKey, riotId }, size, start = 0) {
-  if (!henrikKey) throw new Error('Falta henrikKey no config.json');
+  if (!henrikKey) throw new Error('Falta a chave da API (abra as configurações no ⚙)');
   const [name, tag] = splitRiotId(riotId);
   const n = encodeURIComponent(name);
   const t = encodeURIComponent(tag);
-  if (!regionCache) regionCache = (await api(henrikKey, `/valorant/v2/account/${n}/${t}`)).region;
-  const list = await api(henrikKey, `/valorant/v4/matches/${regionCache}/pc/${n}/${t}?mode=competitive&size=${size}&start=${start}`);
+  if (!regionCache || regionCache.riotId !== riotId) {
+    regionCache = { riotId, region: (await api(henrikKey, `/valorant/v2/account/${n}/${t}`)).region };
+  }
+  const list = await api(henrikKey, `/valorant/v4/matches/${regionCache.region}/pc/${n}/${t}?mode=competitive&size=${size}&start=${start}`);
   if (!Array.isArray(list) || (!list.length && !start)) throw new Error('Nenhuma competitiva encontrada');
   return list;
 }

@@ -112,7 +112,7 @@ function loadConfig() {
   try {
     cfg = { ...cfg, ...JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8')) };
   } catch (e) {
-    errors.push(`config.json: ${e.message}`);
+    if (e.code !== 'ENOENT') errors.push(`config.json: ${e.message}`); // sem arquivo: a tela ⚙ cria
   }
   if (!MODES.includes(cfg.mode)) {
     errors.push(`config.json: mode "${cfg.mode}" inválido, usando "auto"`);
@@ -133,7 +133,67 @@ function loadAll() {
   }
 
   // a chave da API fica só no processo principal
-  return { config: { ...config, henrikKey: undefined }, data, errors, hotkeyOk, detector: lastState };
+  return { config: { ...config, henrikKey: undefined }, hasKey: !!config.henrikKey, data, errors, hotkeyOk, detector: lastState };
+}
+
+// ---------- configurações (tela ⚙) ----------
+const CONFIG_FILE = path.join(ROOT, 'config.json');
+const RIOT_ID_RE = /^[^#]{1,32}#[^#s]{1,8}$/;
+
+function startDetector() {
+  detector = new Detector({ debug: !!config.debug, logFile: path.join(ROOT, 'detector.log') });
+  detector.on('change', onDetectorChange);
+  if (isDemoRun()) detector.startDemo();
+  else detector.start();
+}
+
+// guarda o arquivo antigo em *.old.json (histórico de outra conta não pode misturar)
+function archive(file) {
+  try { fs.renameSync(file, file.replace(/.json$/, '.old.json')); } catch { /* não existe */ }
+}
+
+function saveSettings(p) {
+  p = p || {};
+  const riotId = String(p.riotId || '').trim();
+  if (!RIOT_ID_RE.test(riotId)) throw new Error('Riot ID precisa ser Nome#TAG');
+  const key = String(p.henrikKey || '').trim();
+  if (key && (key.length > 200 || /s/.test(key))) throw new Error('Chave da API inválida');
+  if (!key && !config.henrikKey) throw new Error('Cole a chave da API');
+  const hotkey = String(p.hotkey || '').trim() || 'F8';
+  const mode = p.detect ? (config.mode === 'manual' ? 'auto' : config.mode) : 'manual';
+
+  // atalho novo: registra antes de soltar o antigo, pra não ficar sem nenhum
+  if (hotkey !== config.hotkey) {
+    let ok = false;
+    try { ok = globalShortcut.register(hotkey, toggleWindow); } catch { ok = false; }
+    if (!ok) throw new Error(`Atalho "${hotkey}" indisponível ou inválido (ex.: F8, F9, Alt+S)`);
+    if (hotkeyOk) globalShortcut.unregister(config.hotkey);
+    hotkeyOk = true;
+  }
+
+  let raw = {};
+  try { raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { /* arquivo novo */ }
+  const next = { ...raw, riotId, hotkey, mode, henrikKey: key || config.henrikKey };
+  const tmp = CONFIG_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+  fs.renameSync(tmp, CONFIG_FILE);
+
+  const accountChanged = config.riotId && config.riotId.toLowerCase() !== riotId.toLowerCase();
+  if (accountChanged) {
+    archive(HISTORY_FILE);
+    archive(GOAL_FILE);
+    lastHistory = [];
+  }
+  config = { ...config, ...next };
+
+  if (mode === 'manual' && detector) {
+    detector.stop();
+    detector = null;
+    clearTimeout(pgTimer);
+  } else if (mode !== 'manual' && !detector) {
+    startDetector();
+  }
+  return { accountChanged };
 }
 
 // Executa uma operação de edição e devolve o estado novo (ou o erro, sem derrubar o app)
@@ -240,6 +300,14 @@ if (!gotLock) {
     ipcMain.handle('delete-lineup', (_e, p) => edit(store.deleteLineup, p));
     ipcMain.handle('set-verified', (_e, p) => edit(store.setVerified, p));
     ipcMain.handle('get-stats', () => getStats());
+    ipcMain.handle('save-settings', (_e, p) => {
+      try {
+        const { accountChanged } = saveSettings(p);
+        return { ok: true, accountChanged, ...loadAll() };
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    });
     // meta: salva e recalcula com o histórico já carregado (sem chamar a API)
     ipcMain.handle('set-goal', (_e, g) => {
       try {
@@ -265,15 +333,7 @@ if (!gotLock) {
       if (win && Number.isFinite(n)) win.setOpacity(Math.min(1, Math.max(0.3, n)));
     });
 
-    if (config.mode !== 'manual') {
-      detector = new Detector({
-        debug: !!config.debug,
-        logFile: path.join(ROOT, 'detector.log')
-      });
-      detector.on('change', onDetectorChange);
-      if (process.argv.includes('--demo')) detector.startDemo();
-      else detector.start();
-    }
+    if (config.mode !== 'manual') startDetector();
   });
 
   app.on('will-quit', () => {
