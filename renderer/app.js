@@ -548,29 +548,55 @@
   const shortDate = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
 
   // Linha de uma métrica: você (azul) e a média da sua função/elo (cinza tracejado)
+  // Tooltip único, instantâneo (o <title> do SVG demora e não dá pra estilizar)
+  const tip = h('div', { class: 'spark-tip', hidden: '' });
+  document.body.append(tip);
+  function showTip(e, lines) {
+    tip.replaceChildren(h('b', { text: lines[0] }), ...lines.slice(1).map((t) => h('div', { text: t })));
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    const left = Math.min(e.clientX + 12, window.innerWidth - r.width - 6);
+    const top = e.clientY - r.height - 10 < 4 ? e.clientY + 14 : e.clientY - r.height - 10;
+    tip.style.left = `${Math.max(4, left)}px`;
+    tip.style.top = `${top}px`;
+  }
+
   function sparkline(serie, refName = 'média') {
-    const W = 340, H = 64, P = 6;
+    const W = 340, H = 76, PX = 8, PY = 13; // PY: espaço pros números em cima e embaixo
     const pts = serie.points;
     const vals = pts.flatMap((p) => [p.value, p.ref]);
     let lo = Math.min(...vals), hi = Math.max(...vals);
     if (hi === lo) { hi += 1; lo -= 1; }
-    const x = (i) => P + (pts.length === 1 ? (W - 2 * P) / 2 : (i * (W - 2 * P)) / (pts.length - 1));
-    const y = (v) => H - P - ((v - lo) * (H - 2 * P)) / (hi - lo);
+    const x = (i) => PX + (pts.length === 1 ? (W - 2 * PX) / 2 : (i * (W - 2 * PX)) / (pts.length - 1));
+    const y = (v) => H - PY - ((v - lo) * (H - 2 * PY)) / (hi - lo);
     const path = (key) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
+    const last = pts.length - 1;
 
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'spark', role: 'img', 'aria-label': `${serie.label} nas últimas ${pts.length} partidas` }, [
-      s('line', { x1: P, x2: W - P, y1: H - P, y2: H - P, class: 'spark-axis' }),
+      s('line', { x1: PX, x2: W - PX, y1: H - PY, y2: H - PY, class: 'spark-axis' }),
       s('path', { d: path('ref'), class: 'spark-ref' }),
       s('path', { d: path('value'), class: 'spark-line' }),
-      s('circle', { cx: x(pts.length - 1), cy: y(pts[pts.length - 1].value), r: 4, class: 'spark-last' })
+      ...pts.map((p, i) => s('circle', { cx: x(i), cy: y(p.value), r: i === last ? 4 : 2.2, class: i === last ? 'spark-last' : 'spark-pt' }))
     ]);
-    // alvo de hover maior que o ponto, com tooltip
+    // número fixo só no maior, no menor e no último (em todos ficaria ilegível)
+    const values = pts.map((p) => p.value);
+    const marks = new Set([values.indexOf(Math.max(...values)), values.indexOf(Math.min(...values)), last]);
+    for (const i of marks) {
+      const isMin = i === values.indexOf(Math.min(...values)) && i !== values.indexOf(Math.max(...values));
+      svg.append(s('text', {
+        x: x(i), y: isMin ? y(pts[i].value) + 11 : y(pts[i].value) - 6, class: 'spark-val',
+        'text-anchor': i === last ? 'end' : i === 0 ? 'start' : 'middle'
+      }, String(pts[i].value)));
+    }
+    // alvo de hover maior que o ponto
     pts.forEach((p, i) => {
+      const lines = [`${serie.label}: ${p.value}`, `${refName}: ${p.ref}`, `${shortDate(p.date)} · ${p.map} · ${p.agent}`, p.won ? 'Vitória' : 'Derrota'];
       const hit = s('g', { class: 'spark-hit' }, [
-        s('rect', { x: x(i) - (W - 2 * P) / pts.length / 2, y: 0, width: (W - 2 * P) / pts.length, height: H, fill: 'transparent' }),
-        s('circle', { cx: x(i), cy: y(p.value), r: 4, class: 'spark-dot' }),
-        s('title', {}, `${shortDate(p.date)} · ${p.map} · ${p.agent} · ${p.won ? 'Vitória' : 'Derrota'}\n${serie.label}: ${p.value} (${refName} ${p.ref})`)
+        s('rect', { x: x(i) - (W - 2 * PX) / pts.length / 2, y: 0, width: (W - 2 * PX) / pts.length, height: H, fill: 'transparent' }),
+        s('circle', { cx: x(i), cy: y(p.value), r: 4.5, class: 'spark-dot' })
       ]);
+      hit.addEventListener('mousemove', (e) => showTip(e, lines));
+      hit.addEventListener('mouseleave', () => { tip.hidden = true; });
       svg.append(hit);
     });
     return svg;
@@ -580,7 +606,7 @@
     if (!t.games) return [h('div', { class: 'empty', text: 'Sem partidas guardadas ainda.' })];
     const arrow = (d) => (d > 0 ? '▲ melhorando' : d < 0 ? '▼ piorando' : '● estável');
     return [
-      h('div', { class: 'muted small', text: `Suas últimas ${t.games} competitivas, da mais antiga (esquerda) pra mais nova. Passe o mouse num ponto pra ver a partida.` }),
+      h('div', { class: 'muted small', text: `Suas últimas ${t.games} competitivas, da mais antiga (esquerda) pra mais nova. Os números marcam o maior, o menor e o último valor; passe o mouse em qualquer ponto pra ver o valor exato e a partida.` }),
       h('div', { class: 'legend' }, [
         h('span', { class: 'key key-line' }), 'você',
         h('span', { class: 'key key-ref' }), 'média da sua função e elo'

@@ -274,3 +274,14 @@ body.full .full-head .pg-table { max-width: 900px; }
 body.full .empty, body.full #stats-body > .error { grid-column: 1 / -1; }
 body.full main { overflow: hidden; }
 body.full .dm-dot { r: .9; }
+
+/* gráficos: pontos, números e tooltip */
+.spark { height: 76px; }
+.spark-pt { fill: var(--series); }
+.spark-val { fill: var(--text); font-size: 9px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spark-tip {
+  position: fixed; z-index: 50; pointer-events: none; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 9px; font-size: 12px; color: var(--muted); box-shadow: 0 4px 14px rgba(0,0,0,.4);
+}
+.spark-tip b { display: block; color: var(--text); font-size: 13px; }
+body.full .spark { height: 130px; }
