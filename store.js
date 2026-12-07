@@ -53,7 +53,8 @@ function sanitize(input) {
   return out;
 }
 
-function createStore(dataDir) {
+// knownAgents: agentes que podem ganhar lineup mesmo sem ter nenhum ainda
+function createStore(dataDir, knownAgents = []) {
   const file = path.join(dataDir, 'lineups.json');
   const imgDir = path.join(dataDir, 'img');
 
@@ -139,7 +140,12 @@ function createStore(dataDir) {
   }
 
   function locate(data, agent, map) {
-    if (typeof agent !== 'string' || !has(data.agents || {}, agent)) throw new Error('Agente desconhecido');
+    if (typeof agent !== 'string') throw new Error('Agente desconhecido');
+    if (!has(data.agents || {}, agent)) {
+      if (!knownAgents.includes(agent)) throw new Error('Agente desconhecido');
+      data.agents = data.agents || {};
+      data.agents[agent] = {};
+    }
     if (!(data.maps || []).some((m) => m.id === map)) throw new Error('Mapa desconhecido');
     const byMap = data.agents[agent];
     if (!has(byMap, map) || !Array.isArray(byMap[map])) byMap[map] = [];
@@ -198,7 +204,24 @@ function createStore(dataDir) {
     return toClient(data);
   }
 
-  return { loadClient, saveLineup, deleteLineup, setVerified, setInRotation, isHttpUrl };
+  // Rotação automática: mapas das suas partidas recentes. Só mexe quando essa lista muda,
+  // então o clique direito manual vale até a próxima mudança. Mapa novo entra na lista.
+  function syncRotation(recentNames) {
+    const names = [...new Set(recentNames.filter((n) => typeof n === 'string' && n))].sort();
+    if (!names.length) return false;
+    const data = load();
+    if (JSON.stringify(data.rotationFrom || []) === JSON.stringify(names)) return false;
+    data.maps = data.maps || [];
+    for (const n of names) {
+      if (!data.maps.some((m) => m.name.toLowerCase() === n.toLowerCase())) data.maps.push({ id: slug(n), name: n });
+    }
+    for (const m of data.maps) m.inRotation = names.some((n) => n.toLowerCase() === m.name.toLowerCase());
+    data.rotationFrom = names;
+    writeRaw(data);
+    return true;
+  }
+
+  return { loadClient, saveLineup, deleteLineup, setVerified, setInRotation, syncRotation, isHttpUrl };
 }
 
 module.exports = { createStore, sanitize, isHttpUrl };

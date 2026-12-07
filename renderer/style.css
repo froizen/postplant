@@ -297,3 +297,17 @@ body.full .spark { height: 130px; }
 .pg-table tr.total td { font-weight: 700; border-top: 2px solid var(--line); }
 .warn-line { background: #3b3220; color: #ffc857; border-radius: 8px; padding: 6px 9px; font-size: 12px; margin-bottom: 8px; }
 body.full .warn-line { grid-column: 1 / -1; margin: 0; }
+
+/* outro jogador */
+.player-form { display: flex; gap: 6px; margin-bottom: 8px; }
+.player-input { flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font: inherit; }
+.player-input:focus { outline: 1px solid var(--accent); }
+.chips.small + .muted { margin-top: 6px; }
+body.full .player-form { max-width: 520px; }
+
+/* 11 abas: 6 por linha na janelinha */
+.tabs { grid-template-columns: repeat(6, 1fr); }
+.tabs .chip { padding: 5px 2px; font-size: 11px; }
+body.full .tabs .chip { font-size: 14px; padding: 9px 14px; }
+body.full #lineups { padding: 20px 24px; overflow-y: auto; max-width: 900px; }
+#f-video-search { display: block; margin-top: 2px; text-transform: none; letter-spacing: 0; }

@@ -24,7 +24,7 @@ function splitRiotId(riotId) {
   return [riotId.slice(0, i).trim(), riotId.slice(i + 1).trim()];
 }
 
-let regionCache = null; // { riotId, region }
+const regionCache = new Map(); // Riot ID -> região
 
 // Últimas competitivas, mais recente primeiro (a API limita a 10 por chamada)
 async function fetchMatches({ henrikKey, riotId }, size, start = 0) {
@@ -32,10 +32,9 @@ async function fetchMatches({ henrikKey, riotId }, size, start = 0) {
   const [name, tag] = splitRiotId(riotId);
   const n = encodeURIComponent(name);
   const t = encodeURIComponent(tag);
-  if (!regionCache || regionCache.riotId !== riotId) {
-    regionCache = { riotId, region: (await api(henrikKey, `/valorant/v2/account/${n}/${t}`)).region };
-  }
-  const list = await api(henrikKey, `/valorant/v4/matches/${regionCache.region}/pc/${n}/${t}?mode=competitive&size=${size}&start=${start}`);
+  if (!regionCache.has(riotId)) regionCache.set(riotId, (await api(henrikKey, `/valorant/v2/account/${n}/${t}`)).region);
+  const region = regionCache.get(riotId);
+  const list = await api(henrikKey, `/valorant/v4/matches/${region}/pc/${n}/${t}?mode=competitive&size=${size}&start=${start}`);
   if (!Array.isArray(list) || (!list.length && !start)) throw new Error('Nenhuma competitiva encontrada');
   return list;
 }
@@ -49,10 +48,9 @@ async function fetchRR({ henrikKey, riotId }) {
   const [name, tag] = splitRiotId(riotId);
   const n = encodeURIComponent(name);
   const t = encodeURIComponent(tag);
-  if (!regionCache || regionCache.riotId !== riotId) {
-    regionCache = { riotId, region: (await api(henrikKey, `/valorant/v2/account/${n}/${t}`)).region };
-  }
-  const data = await api(henrikKey, `/valorant/v2/mmr-history/${regionCache.region}/pc/${n}/${t}`);
+  if (!regionCache.has(riotId)) regionCache.set(riotId, (await api(henrikKey, `/valorant/v2/account/${n}/${t}`)).region);
+  const region = regionCache.get(riotId);
+  const data = await api(henrikKey, `/valorant/v2/mmr-history/${region}/pc/${n}/${t}`);
   return (data.history || []).filter((h) => h.match_id && h.date).map((h) => ({
     matchId: h.match_id, date: h.date, rr: h.rr, change: h.last_change, elo: h.elo,
     tierId: h.tier && h.tier.id, map: h.map && h.map.name

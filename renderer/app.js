@@ -83,12 +83,11 @@
 
   // ---------- render ----------
   function renderAgent() {
-    const agents = Object.keys(state.data.agents || {});
+    const agents = [...new Set([...Object.keys(state.data.agents || {}), ...(state.agentNames || [])])].sort();
     $('agent-block').hidden = agents.length <= 1;
     const sel = $('agent');
     sel.replaceChildren(...agents.map((a) => h('option', { value: a, text: a })));
     sel.value = state.agent;
-    if (!$('lineups').hidden) $('title').textContent = `Lineups · ${state.agent || '—'}`;
   }
 
   function mapChip(m) {
@@ -243,6 +242,7 @@
         text: verified ? '↺' : '✓',
         onclick: () => toggleVerified(lu)
       }),
+      lu.video ? null : h('button', { class: 'act', title: 'Buscar vídeo no YouTube', text: '▶', onclick: () => searchVideo([state.agent, mapName(state.map), lu.site, ABILITY_LABEL[lu.ability]]) }),
       h('button', { class: 'act', title: 'Editar', text: '✎', onclick: () => openEditor(lu) }),
       deleteButton(lu)
     ]);
@@ -274,6 +274,11 @@
     }
 
     return h('article', { class: 'card ' + (lu.side || '') }, kids);
+  }
+
+  function searchVideo(parts) {
+    const q = ['valorant', ...parts, 'lineup'].filter(Boolean).join(' ');
+    window.api.openExternal('https://www.youtube.com/results?search_query=' + encodeURIComponent(q));
   }
 
   function renderList() {
@@ -448,6 +453,7 @@
     if (e.key === 'Escape' && !$('editor').hidden) closeEditor();
   });
   $('btn-add').addEventListener('click', () => openEditor(null));
+  $('f-video-search').addEventListener('click', () => searchVideo([state.agent, mapName(state.map), $('f-site-in').value.trim(), ABILITY_LABEL[$('f-ability').value]]));
 
   // ---------- estatísticas ----------
   const stats = { res: null, tab: 'overview', loading: false };
@@ -943,6 +949,46 @@
     ];
   }
 
+  // ---------- outro jogador ----------
+  // buscas recentes ficam só neste PC (localStorage)
+  const player = { query: '', loading: false, res: null };
+  const recentPlayers = () => { try { return JSON.parse(store.get('recentPlayers', '[]')); } catch { return []; } };
+
+  async function lookup(riotId) {
+    player.query = riotId;
+    player.loading = true;
+    renderStats();
+    player.res = await window.api.lookupPlayer(riotId);
+    player.loading = false;
+    if (player.res.ok) {
+      store.set('recentPlayers', JSON.stringify([player.res.riotId, ...recentPlayers().filter((x) => x.toLowerCase() !== player.res.riotId.toLowerCase())].slice(0, 6)));
+    }
+    renderStats();
+  }
+
+  function playerView() {
+    const input = h('input', { type: 'text', class: 'player-input', placeholder: 'Nome#TAG', maxlength: '42', value: player.query });
+    const go = () => input.value.trim() && lookup(input.value.trim());
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    const recents = recentPlayers();
+    const r = player.res;
+    const kids = [
+      h('div', { class: 'player-form' }, [input, h('button', { class: 'btn primary', text: 'Ver', onclick: go, disabled: player.loading ? '' : null })]),
+      recents.length ? h('div', { class: 'chips small' }, recents.map((id) => h('button', { class: 'chip', text: id, onclick: () => lookup(id) }))) : null,
+      h('div', { class: 'muted small', text: 'Últimas 10 competitivas da pessoa, comparadas com quem jogou nos lobbies dela. Gasta 2 chamadas da sua chave; nada dessa pessoa é guardado.' })
+    ];
+    if (player.loading) return [...kids, h('div', { class: 'empty', text: `Buscando ${player.query}…` })];
+    if (!r) return kids;
+    if (!r.ok) return [...kids, h('div', { class: 'error', text: r.error })];
+    return [
+      ...kids,
+      h('div', { class: 'label', text: r.riotId }),
+      ...overviewView(r.overview, null),
+      ...breakdownTable('Por mapa', r.maps),
+      ...breakdownTable('Por agente', r.agents)
+    ];
+  }
+
   const VIEWS = {
     overview: (res) => overviewView(res.overview, res.rr),
     rank: rankView,
@@ -952,11 +998,18 @@
     deaths: deathsView,
     duels: duelsView,
     economy: economyView,
-    goal: goalView
+    goal: goalView,
+    player: playerView,
+    lineups: () => []
   };
 
   function renderStats() {
     for (const t of Object.keys(VIEWS)) $(`tab-${t}`).classList.toggle('active', stats.tab === t);
+    const onLineups = stats.tab === 'lineups';
+    $('lineups').hidden = !onLineups;
+    $('stats-body').hidden = onLineups;
+    $('btn-add').hidden = !onLineups;
+    if (onLineups) return;
     const body = $('stats-body');
     const res = stats.res;
     if (stats.loading && !res) return body.replaceChildren(h('div', { class: 'empty', text: 'Buscando suas partidas…' }));
@@ -1028,6 +1081,7 @@
     if (!res.ok) { $('s-error').textContent = res.error; return; }
     state.config = res.config;
     state.hasKey = res.hasKey;
+    state.agentNames = res.agentNames || [];
     state.hotkeyOk = res.hotkeyOk;
     state.detector = res.detector;
     renderFooter();
@@ -1051,8 +1105,9 @@
     state.hotkeyOk = res.hotkeyOk;
     state.detector = res.detector;
     state.hasKey = res.hasKey;
+    state.agentNames = res.agentNames || [];
 
-    const agents = Object.keys(state.data.agents || {});
+    const agents = [...new Set([...Object.keys(state.data.agents || {}), ...(state.agentNames || [])])].sort();
     const wanted = store.get('agent', state.config.agent);
     state.agent = agents.includes(wanted) ? wanted
       : agents.includes(state.config.agent) ? state.config.agent
@@ -1075,6 +1130,8 @@
     // primeira vez: sem conta configurada, abre direto nas configurações
     if (!state.hasKey || !state.config.riotId) openSettings();
   }
+
+  window.api.onDataChanged(() => load());
 
   window.api.onDetector((s) => {
     state.detector = s;

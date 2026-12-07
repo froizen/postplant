@@ -15,7 +15,6 @@
       <button id="btn-refresh" title="Atualizar estatísticas">↻</button>
       <button id="btn-settings" title="Configurações">⚙</button>
       <button id="btn-full" title="Abrir painel completo">⤢</button>
-      <!-- lineups pausados: botões escondidos -->
       <button id="btn-add" title="Novo lineup neste mapa" hidden>+</button>
       <button id="btn-reload" title="Recarregar lineups.json" hidden>↻</button>
       <button id="btn-hide" title="Esconder (use o atalho pra voltar)">–</button>
@@ -60,11 +59,11 @@
         <button id="tab-duels" class="chip">Duelos</button>
         <button id="tab-economy" class="chip">Economia</button>
         <button id="tab-goal" class="chip">Meta</button>
+        <button id="tab-player" class="chip">Jogador</button>
+        <button id="tab-lineups" class="chip">Lineups</button>
       </div>
       <div id="stats-body"></div>
-    </section>
-
-    <!-- lineups pausados: escondidos por enquanto -->
+      <!-- aba Lineups -->
     <div id="lineups" hidden>
 
     <section class="block" id="agent-block" hidden>
@@ -96,6 +95,9 @@
 
     <section id="list" class="list"></section>
     </div>
+
+    </section>
+
   </main>
 
   <footer id="footer"></footer>
@@ -150,6 +152,7 @@
       </label>
       <label>Vídeo (link do YouTube/Shorts; use ?t=90 pra começar no lineup)
         <input id="f-video" type="url" maxlength="300" placeholder="https://youtube.com/shorts/…" />
+        <button type="button" id="f-video-search" class="link">Buscar no YouTube (abre o navegador; copie o link do Short e cole aqui)</button>
       </label>
       <label>Fontes (uma URL por linha)
         <textarea id="f-sources" rows="2"></textarea>

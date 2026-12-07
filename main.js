@@ -9,7 +9,7 @@ const ROOT = __dirname;
 // %APPDATA%Postplant: o app instalado não pode gravar na pasta do programa. VL_DATA_DIR: só pra testes.
 const DATA_DIR = process.env.VL_DATA_DIR || app.getPath('userData');
 migrateData();
-const store = createStore(DATA_DIR);
+const store = createStore(DATA_DIR, Object.keys(postgame.ROLE_OF));
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const GOAL_FILE = path.join(DATA_DIR, 'goal.json');
 const RR_FILE = path.join(DATA_DIR, 'rr.json');
@@ -102,6 +102,12 @@ async function getStats() {
       history = postgame.mergeHistory(history, older.map((m) => postgame.summarize(m, config.riotId)));
     }
     postgame.saveHistory(HISTORY_FILE, history);
+    // lineups: rotação = mapas das últimas 20 partidas
+    try {
+      if (store.syncRotation(history.slice(0, 20).map((e) => e.map))) {
+        for (const w of [win, dash]) if (w && !w.isDestroyed()) w.webContents.send('data-changed');
+      }
+    } catch { /* lineups.json com problema não pode derrubar as estatísticas */ }
     lastHistory = history;
     // RR: se a API falhar, usa o que já está guardado
     let rr = loadRR();
@@ -190,7 +196,7 @@ function loadAll() {
   }
 
   // a chave da API fica só no processo principal
-  return { config: { ...config, henrikKey: undefined }, hasKey: !!config.henrikKey, data, errors, hotkeyOk, detector: lastState };
+  return { config: { ...config, henrikKey: undefined }, hasKey: !!config.henrikKey, agentNames: Object.keys(postgame.ROLE_OF).sort(), data, errors, hotkeyOk, detector: lastState };
 }
 
 // ---------- configurações (tela ⚙) ----------
@@ -309,6 +315,30 @@ function setupAutoUpdate() {
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
   check();
   setInterval(check, 6 * 60 * 60 * 1000);
+}
+
+// ---------- ver outro jogador ----------
+// 2 chamadas (conta + 10 partidas). Guarda o resultado 5 min pra não gastar de novo.
+const playerCache = new Map();
+async function lookupPlayer(riotId) {
+  riotId = String(riotId || '').trim();
+  if (!RIOT_ID_RE.test(riotId)) throw new Error('Riot ID precisa ser Nome#TAG');
+  const key = riotId.toLowerCase();
+  const hit = playerCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.res;
+  const matches = await postgame.fetchMatches({ ...config, riotId }, 10);
+  const history = postgame.mergeHistory([], matches.map((x) => postgame.summarize(x, riotId)));
+  if (!history.length) throw new Error('Nenhuma competitiva dessa pessoa encontrada');
+  const { _baselines, ...overview } = postgame.overview(history);
+  const maps = postgame.breakdown(history, 'map');
+  const agents = postgame.breakdown(history, 'agent');
+  const res = {
+    riotId, overview,
+    maps: { rows: maps, ...postgame.highlights(maps) },
+    agents: { rows: agents, ...postgame.highlights(agents) }
+  };
+  playerCache.set(key, { at: Date.now(), res });
+  return res;
 }
 
 // ---------- painel completo ----------
@@ -453,6 +483,9 @@ if (!gotLock) {
     // cached: o painel abre com o que a janelinha já buscou
     ipcMain.handle('get-stats', (_e, opts) => (opts && opts.cached && lastStats) || getStats());
     ipcMain.on('open-dashboard', openDashboard);
+    ipcMain.handle('lookup-player', async (_e, riotId) => {
+      try { return { ok: true, ...(await lookupPlayer(riotId)) }; } catch (e) { return { ok: false, error: e.message }; }
+    });
     ipcMain.handle('save-settings', (_e, p) => {
       try {
         const { accountChanged } = saveSettings(p);

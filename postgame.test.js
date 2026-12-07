@@ -1,3 +1,4 @@
+const fs = require('fs');
 // node postgame.test.js
 const assert = require('assert');
 const { playerStats, analyze } = require('./postgame');
@@ -169,4 +170,16 @@ assert.strictEqual(rs.today.change, 18);
 assert.deepStrictEqual([rs.days[0].key, rs.days[0].games, rs.days[0].change], ['2031-03-09', 2, 5]); // 22 h e 1 h da manhã
 assert.strictEqual(rs.current, 'Platina 3 · 43 RR');
 assert.strictEqual(notifyText(lastN, null, -13).title, 'Vitória 13-9 · -13 RR');
+// rotação automática dos lineups: marca os mapas jogados, adiciona mapa novo, não repete
+{
+  const os = require('os');
+  const tmp = fs.mkdtempSync(require('path').join(os.tmpdir(), 'pp-'));
+  fs.writeFileSync(tmp + '/lineups.json', JSON.stringify({ maps: [{ id: 'ascent', name: 'Ascent', inRotation: true }, { id: 'bind', name: 'Bind' }], agents: {} }));
+  const st = require('./store').createStore(tmp, ['Sova']);
+  assert.strictEqual(st.syncRotation(['Bind', 'Summit', 'Bind']), true);
+  const maps = JSON.parse(fs.readFileSync(tmp + '/lineups.json', 'utf8')).maps;
+  assert.deepStrictEqual(maps.map((m) => [m.name, !!m.inRotation]), [['Ascent', false], ['Bind', true], ['Summit', true]]);
+  assert.strictEqual(st.syncRotation(['Summit', 'Bind']), false); // mesma lista: não mexe (vale o manual)
+  fs.rmSync(tmp, { recursive: true });
+}
 console.log('ok');
