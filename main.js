@@ -50,7 +50,9 @@ const DEFAULT_CONFIG = {
 };
 
 let win = null;
+let dash = null; // painel completo (janela normal)
 let tray = null;
+let lastStats = null; // painel abre com isso, sem chamar a API de novo
 let hotkeyOk = true;
 let config = { ...DEFAULT_CONFIG };
 let detector = null;
@@ -94,7 +96,7 @@ async function getStats() {
     lastShownMatch = last.matchId;
     const maps = postgame.breakdown(history, 'map');
     const agents = postgame.breakdown(history, 'agent');
-    return {
+    return lastStats = {
       ok: true, overview, last,
       trends: postgame.trends(history),
       maps: { rows: maps, ...postgame.highlights(maps) },
@@ -124,7 +126,7 @@ function pollPostgame(tries = 20) {
       Date.parse(match.metadata.started_at) >= matchStartedAt - 5 * 60 * 1000));
     if (!fresh) return pollPostgame(tries - 1);
     const res = await getStats();
-    if (win && !win.isDestroyed()) win.webContents.send('stats', { ...res, justFinished: true });
+    for (const w of [win, dash]) if (w && !w.isDestroyed()) w.webContents.send('stats', { ...res, justFinished: true });
     showWindow();
     if (res.ok && Notification.isSupported()) {
       const n = new Notification({ ...postgame.notifyText(res.last, res.goal), icon: nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png')) });
@@ -283,10 +285,39 @@ function setupAutoUpdate() {
   setInterval(check, 6 * 60 * 60 * 1000);
 }
 
+// ---------- painel completo ----------
+function openDashboard() {
+  if (dash && !dash.isDestroyed()) {
+    if (dash.isMinimized()) dash.restore();
+    return dash.focus();
+  }
+  dash = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 720,
+    minHeight: 500,
+    title: 'Postplant',
+    icon: path.join(ROOT, 'build', 'icon.png'),
+    backgroundColor: '#111418',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(ROOT, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  dash.loadFile(path.join(ROOT, 'renderer', 'index.html'), { query: { view: 'full' } });
+  dash.once('ready-to-show', () => dash.show());
+  dash.on('closed', () => { dash = null; });
+}
+
 function updateTrayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `Mostrar/esconder (${config.hotkey})`, click: toggleWindow },
+    { label: 'Abrir painel completo', click: openDashboard },
     { label: 'Atualizar estatísticas', click: () => sendCommand('refresh') },
     { label: 'Configurações', click: () => sendCommand('settings') },
     { type: 'separator' },
@@ -393,7 +424,9 @@ if (!gotLock) {
     ipcMain.handle('save-lineup', (_e, p) => edit(store.saveLineup, p));
     ipcMain.handle('delete-lineup', (_e, p) => edit(store.deleteLineup, p));
     ipcMain.handle('set-verified', (_e, p) => edit(store.setVerified, p));
-    ipcMain.handle('get-stats', () => getStats());
+    // cached: o painel abre com o que a janelinha já buscou
+    ipcMain.handle('get-stats', (_e, opts) => (opts && opts.cached && lastStats) || getStats());
+    ipcMain.on('open-dashboard', openDashboard);
     ipcMain.handle('save-settings', (_e, p) => {
       try {
         const { accountChanged } = saveSettings(p);

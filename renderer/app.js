@@ -2,6 +2,9 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+  // painel completo: mesma página numa janela normal, com layout de tela cheia
+  const FULL = new URLSearchParams(location.search).get('view') === 'full';
+  if (FULL) document.body.classList.add('full');
 
   // helper pra montar DOM sem innerHTML (os textos vêm do JSON do usuário)
   function h(tag, props = {}, children = []) {
@@ -829,24 +832,38 @@
     if (stats.loading && !res) return body.replaceChildren(h('div', { class: 'empty', text: 'Buscando suas partidas…' }));
     if (!res) return body.replaceChildren();
     if (!res.ok) return body.replaceChildren(h('div', { class: 'error', text: res.error }));
-    body.replaceChildren(...VIEWS[stats.tab](res).filter(Boolean));
+    const kids = VIEWS[stats.tab](res).filter(Boolean);
+    body.replaceChildren(...(FULL ? groupForFull(kids) : kids));
   }
 
-  async function refreshStats() {
+  // Tela cheia: quebra a aba em blocos (cada título, gráfico ou minimapa começa um) pra
+  // virarem colunas. O que vem antes do primeiro bloco é o cabeçalho, de largura inteira.
+  function groupForFull(kids) {
+    const starts = (el) => el.classList && ['label', 'trend', 'dm-wrap'].some((c) => el.classList.contains(c));
+    const groups = [h('div', { class: 'full-head' })];
+    for (const el of kids) {
+      if (starts(el)) groups.push(h('div', { class: 'full-card' }));
+      groups[groups.length - 1].append(el);
+    }
+    return groups.filter((g) => g.childNodes.length);
+  }
+
+  async function refreshStats(opts) {
     stats.loading = true;
     $('btn-refresh').disabled = true;
     renderStats();
-    stats.res = await window.api.getStats();
+    stats.res = await window.api.getStats(opts);
     stats.loading = false;
     $('btn-refresh').disabled = false;
     renderStats();
   }
 
   for (const t of Object.keys(VIEWS)) $(`tab-${t}`).addEventListener('click', () => { stats.tab = t; renderStats(); });
-  $('btn-refresh').addEventListener('click', refreshStats);
+  $('btn-refresh').addEventListener('click', () => refreshStats());
+  $('btn-full').addEventListener('click', () => window.api.openDashboard());
   // partida acabou: abre direto na última partida
   window.api.onStats((res) => { stats.res = res; stats.tab = 'last'; renderStats(); });
-  refreshStats();
+  refreshStats(FULL ? { cached: true } : undefined);
 
   // ---------- configurações ----------
   function openSettings() {

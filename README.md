@@ -32,6 +32,8 @@ Seus dados (configurações com a chave, histórico, meta, lineups) ficam em `%A
 
 O app fica na **bandeja** (perto do relógio): clique no ícone pra mostrar/esconder; o botão direito tem *Atualizar estatísticas*, *Configurações*, *Iniciar com o Windows* (abre escondido no login) e *Sair*.
 
+**Painel completo:** o botão **⤢** (ou *Abrir painel completo* na bandeja) abre uma janela normal, que dá pra maximizar, com as mesmas abas num layout de tela cheia: menu na lateral, tabelas e gráficos lado a lado. Pra olhar com calma depois de jogar. Abre com os dados que a janelinha já buscou, sem gastar chamada da API.
+
 Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Última partida* abre sozinha).
 
 ## O que aparece
