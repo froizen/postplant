@@ -490,7 +490,31 @@
       h('div', { class: 'roles' }, o.roles.map((g) =>
         h('div', { class: 'muted small', text: `${g.role}: ${g.games} partida(s) (${g.agents.join(', ')}). Comparado com ${g.vs} (${g.samples} amostras)` }))),
       statTable(o.rows, 'Média', false),
-      ...tipsBlock(o)
+      ...tipsBlock(o),
+      ...nextEloBlock(o.nextElo)
+    ];
+  }
+
+  function nextEloBlock(n) {
+    const title = h('div', { class: 'label', text: 'O que o próximo elo faz diferente' });
+    if (!n) return [];
+    if (n.missing) return [title, h('div', { class: 'muted', text: n.missing })];
+    return [
+      title,
+      h('div', { class: 'muted small', text: `Suas ${n.games} partidas na função principal contra ${n.curLabel} (seu elo) e ${n.label} (${n.samples} amostras).` }),
+      h('table', { class: 'pg-table' }, [
+        h('tr', {}, [h('th', { text: '' }), h('th', { text: 'Você' }), h('th', { text: 'Seu elo' }), h('th', { text: n.nextName })]),
+        ...n.rows.map((r) => h('tr', { class: r.gap <= 0 ? 'good' : r.gap >= 0.05 ? 'bad' : '' }, [
+          h('td', { text: r.label }),
+          h('td', { class: 'me', text: String(r.me) }),
+          h('td', { text: String(r.cur) }),
+          h('td', { text: String(r.next) })
+        ]))
+      ]),
+      n.focus.length
+        ? h('ul', { class: 'pg-tips' }, n.focus.map((t) => h('li', { text: t })))
+        : h('div', { class: 'muted', text: `Você já está no nível de ${n.nextName} em tudo.` }),
+      n.ready.length ? h('div', { class: 'muted small', text: `Já no nível de ${n.nextName}: ${n.ready.join(', ')}.` }) : null
     ];
   }
 

@@ -460,8 +460,58 @@ function overview(history, recent = 10) {
       samples: g.base.samples.length
     })),
     ...compare(meanOf(mine), ref, pool, refLabel, mainRole),
+    nextElo: nextElo(mine.filter((s) => s.role === mainRole), mainRole, myTierId, others),
     // usado pela "última partida"
     _baselines: { others, myTierId }
+  };
+}
+
+// ---------- o que o próximo elo faz diferente ----------
+// Seu elo = sua divisão (ex.: Platina 1-3); próximo = a divisão de cima (Diamante 1-3), sem sobreposição.
+const divTiers = (d) => (d >= 8 ? [27] : [3 * d + 3, 3 * d + 4, 3 * d + 5]);
+const NEXT_MIN_GAP = 0.05; // diferença relativa mínima pra virar "foco"
+
+function nextElo(mine, role, myTierId, others) {
+  if (!mine.length || myTierId < 3) return { missing: 'Sem rank: não dá pra saber qual é o próximo elo.' };
+  if (myTierId >= 27) return { missing: 'Você já está no Radiante.' };
+  const div = Math.floor((myTierId - 3) / 3);
+  const cur = divTiers(div);
+  const nxt = divTiers(div + 1);
+  const nextName = DIVS[div + 1] || 'Radiante';
+  const inTiers = (ts) => (s) => ts.includes(s.tier.id);
+  const plural = ROLE_PLURAL[role];
+  let curS = others.filter((s) => s.role === role && inTiers(cur)(s));
+  let nextS = others.filter((s) => s.role === role && inTiers(nxt)(s));
+  let who = plural;
+  if (!plural || nextS.length < MIN_SAMPLES || curS.length < MIN_SAMPLES) {
+    // poucos da sua função: compara todas as funções (os dois lados igual, pra ser justo)
+    curS = others.filter(inTiers(cur));
+    nextS = others.filter(inTiers(nxt));
+    who = 'jogadores';
+  }
+  if (nextS.length < MIN_SAMPLES) {
+    return { missing: `Ainda poucos jogadores de ${nextName} nas suas partidas (${nextS.length}). A base cresce a cada partida.` };
+  }
+  const me = meanOf(mine);
+  const c = meanOf(curS);
+  const n = meanOf(nextS);
+  const rows = METRICS.map(([key, label, dec, higherBetter]) => {
+    const sign = higherBetter ? 1 : -1;
+    const base = Math.max(Math.abs(n[key]), 0.5);
+    return {
+      key, label, higherBetter,
+      me: +me[key].toFixed(dec), cur: +c[key].toFixed(dec), next: +n[key].toFixed(dec),
+      gap: (sign * (n[key] - me[key])) / base // > 0: você está abaixo do próximo elo
+    };
+  });
+  const fmt = (r, v) => `${v}${['hs', 'kast', 'untraded'].includes(r.key) ? '%' : ''}`;
+  const focus = rows.filter((r) => r.gap >= NEXT_MIN_GAP)
+    .sort((a, b) => b.gap - a.gap).slice(0, 3)
+    .map((r) => `${r.label}: você ${fmt(r, r.me)}, ${who} de ${nextName} ${fmt(r, r.next)} (no seu elo, ${fmt(r, r.cur)}).`);
+  const ready = rows.filter((r) => r.gap <= 0).map((r) => r.label);
+  return {
+    label: `${who} de ${nextName}`, curLabel: `${who} de ${DIVS[div]}`, nextName,
+    samples: nextS.length, games: mine.length, rows, focus, ready
   };
 }
 

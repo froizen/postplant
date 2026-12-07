@@ -114,4 +114,15 @@ assert.strictEqual(goalProgress(hg, { ...goal, target: 40 }).done, false);
 assert.throws(() => validateGoal({ key: 'xyz', target: 1 }));
 assert.throws(() => validateGoal({ key: 'hs', target: 'abc' }));
 assert.strictEqual(suggestGoal({ rows: [{ key: 'hs', me: 15, ref: 25 }, { key: 'acs', me: 250, ref: 200 }] }).key, 'hs');
+// próximo elo: você Platina 3 (17) com hs 15; iniciadores de Platina hs 20, de Diamante hs 30
+const { overview: ov } = require('./postgame');
+const other = (tier, hs) => ({ ...e1.others[0], role: 'Iniciador', tier: { id: tier }, hs });
+const hn = [{ ...e1, mine: { ...e1.mine, role: 'Iniciador', tier: { id: 17 }, hs: 15 },
+  others: [...Array(8).fill(other(16, 20)), ...Array(8).fill(other(19, 30))] }];
+const ne = ov(hn).nextElo;
+assert.strictEqual(ne.nextName, 'Diamante');
+const neHs = ne.rows.find((x) => x.key === 'hs');
+assert.deepStrictEqual([neHs.me, neHs.cur, neHs.next], [15, 20, 30]);
+assert.ok(ne.focus.some((t) => t.startsWith('HS%: você 15%')));
+assert.ok(ov([{ ...hn[0], others: hn[0].others.slice(0, 8) }]).nextElo.missing); // sem Diamante
 console.log('ok');

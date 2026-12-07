@@ -18,7 +18,7 @@ Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Últim
 
 ## O que aparece
 
-- **Geral:** sua média nas últimas 10 competitivas contra jogadores da mesma função e elo (até 2 divisões acima ou abaixo) que estavam nessas partidas. Coluna *Melhor que* = em quantos % desses jogadores você foi melhor. Até 3 dicas do que melhorar e seus pontos fortes.
+- **Geral:** sua média nas últimas 10 competitivas contra jogadores da mesma função e elo (até 2 divisões acima ou abaixo) que estavam nessas partidas. Coluna *Melhor que* = em quantos % desses jogadores você foi melhor. Até 3 dicas do que melhorar e seus pontos fortes. No fim, *O que o próximo elo faz diferente*: suas partidas na função principal contra a mesma função na sua divisão (ex.: Platina 1-3) e na de cima (Diamante 1-3), com até 3 pontos onde você está mais longe do próximo elo (só com 8+ jogadores do próximo elo guardados).
 - **Última:** a mesma comparação pra última partida, mais sua posição entre os 10 do lobby.
 - **Evolução:** gráfico das últimas 20 partidas (ACS, HS%, KAST%, K/D, ADR, first deaths) com a média da sua função e elo tracejada; diz se as últimas 5 melhoraram ou pioraram em relação às anteriores (mudança menor que 10% = estável). Passe o mouse num ponto pra ver a partida.
 - **Mapas:** vitórias, ACS, K/D e HS% por mapa e por agente, com o melhor e o pior (só com 3+ partidas).
