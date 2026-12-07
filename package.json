@@ -6,12 +6,62 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "demo": "electron . --demo"
+    "demo": "electron . --demo",
+    "test": "node postgame.test.js",
+    "dist": "electron-builder --win --publish never",
+    "release": "npm test && npm version patch && git push --follow-tags"
   },
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
   },
   "allowScripts": {
     "electron@33.4.11": true
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "author": "froizen",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/froizen/postplant.git"
+  },
+  "build": {
+    "appId": "com.postplant.app",
+    "productName": "Postplant",
+    "files": [
+      "main.js",
+      "preload.js",
+      "postgame.js",
+      "detector.js",
+      "store.js",
+      "renderer/**",
+      "build/icon.png",
+      "build/tray.png",
+      "data/lineups.json",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Postplant-Setup-${version}.${ext}",
+      "shortcutName": "Postplant"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "froizen",
+        "repo": "postplant",
+        "releaseType": "release"
+      }
+    ]
   }
 }

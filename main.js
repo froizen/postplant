@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, Menu, Notification, screen, session, shell, Tray } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Detector } = require('./detector');
@@ -28,7 +28,11 @@ function migrateData() {
   for (const [from, to] of files) {
     const dest = path.join(DATA_DIR, to);
     if (fs.existsSync(dest) || !fs.existsSync(from)) continue;
-    try { fs.cpSync(from, dest, { recursive: true }); } catch { /* segue sem esse arquivo */ }
+    try {
+      // instalado, lineups.json está dentro do app.asar: readFileSync funciona lá, cpSync não
+      if (fs.statSync(from).isDirectory()) fs.cpSync(from, dest, { recursive: true });
+      else fs.writeFileSync(dest, fs.readFileSync(from));
+    } catch { /* segue sem esse arquivo */ }
   }
 }
 
@@ -123,7 +127,7 @@ function pollPostgame(tries = 20) {
     if (win && !win.isDestroyed()) win.webContents.send('stats', { ...res, justFinished: true });
     showWindow();
     if (res.ok && Notification.isSupported()) {
-      const n = new Notification({ ...postgame.notifyText(res.last, res.goal), icon: path.join(ROOT, 'build', 'icon.png') });
+      const n = new Notification({ ...postgame.notifyText(res.last, res.goal), icon: nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png')) });
       n.on('click', () => { showWindow(); win.focus(); });
       n.show();
     }
@@ -256,6 +260,29 @@ function sendCommand(cmd) {
   if (win && !win.isDestroyed()) win.webContents.send('command', cmd);
 }
 
+// ---------- atualização automática (só no app instalado) ----------
+// Procura release nova no GitHub ao abrir e a cada 6 h; baixa em segundo plano e
+// instala quando o app fecha (ou na hora, pelo menu da bandeja).
+let updateReady = null; // versão baixada, esperando reiniciar
+function setupAutoUpdate() {
+  if (!app.isPackaged) return;
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', (info) => {
+    updateReady = info.version;
+    updateTrayMenu();
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: `Postplant ${info.version} pronto`, body: 'Instala quando você fechar o app. Ou clique pra reiniciar agora.' });
+      n.on('click', () => autoUpdater.quitAndInstall());
+      n.show();
+    }
+  });
+  autoUpdater.on('error', () => { /* sem internet ou GitHub fora: tenta de novo depois */ });
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 6 * 60 * 60 * 1000);
+}
+
 function updateTrayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -268,7 +295,8 @@ function updateTrayMenu() {
       click: (item) => { app.setLoginItemSettings({ ...loginItem(), openAtLogin: item.checked }); updateTrayMenu(); }
     },
     { type: 'separator' },
-    { label: 'Sair', click: () => app.quit() }
+    ...(updateReady ? [{ label: `Reiniciar e atualizar pra ${updateReady}`, click: () => require('electron-updater').autoUpdater.quitAndInstall() }] : []),
+    { label: `Sair (versão ${app.getVersion()})`, click: () => app.quit() }
   ]));
 }
 
@@ -353,6 +381,7 @@ if (!gotLock) {
     );
     createWindow();
     createTray();
+    setupAutoUpdate();
 
     try {
       hotkeyOk = globalShortcut.register(config.hotkey, toggleWindow);

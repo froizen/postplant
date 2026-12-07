@@ -2,7 +2,21 @@
 
 Janelinha sempre no topo que mostra suas estatísticas de competitiva comparadas com **jogadores da mesma função e do mesmo elo**, e diz o que melhorar.
 
-## Como rodar (Windows)
+## Instalar
+
+Baixe o `Postplant-Setup-x.y.z.exe` da [última release](https://github.com/froizen/postplant/releases/latest) e rode. Instala sem pedir administrador. O instalador não é assinado, então o Windows pode mostrar "O Windows protegeu o computador": clique em *Mais informações* → *Executar assim mesmo*.
+
+O app se atualiza sozinho: ao abrir e a cada 6 h ele procura uma release nova no GitHub, baixa em segundo plano e instala quando você fecha o app (ou na hora, pelo menu da bandeja).
+
+## Publicar uma versão nova
+
+```
+npm run release
+```
+
+Roda os testes, sobe a versão (0.1.0 → 0.1.1), cria a tag `v0.1.1` e envia. O GitHub Actions (`.github/workflows/release.yml`) gera o instalador e publica a release; os apps instalados pegam a atualização sozinhos. Pra gerar o instalador só no seu PC, sem publicar: `npm run dist` (sai em `dist/`).
+
+## Rodar pelo código (Windows)
 
 1. Instale o [Node.js](https://nodejs.org) (versão LTS).
 2. Na primeira vez o app abre nas configurações (⚙): preencha seu Riot ID (`Nome#TAG`) e a chave da API (grátis em https://api.henrikdev.xyz/dashboard/, tipo Standard). O ⚙ também troca o atalho e liga/desliga a detecção do fim da partida. Trocar de conta guarda o histórico anterior em `history.old.json`.
