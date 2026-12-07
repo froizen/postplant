@@ -889,6 +889,12 @@
     refreshStats();
   });
 
+  // comandos do menu da bandeja
+  window.api.onCommand((c) => {
+    if (c === 'refresh') { closeSettings(); refreshStats(); }
+    if (c === 'settings') openSettings();
+  });
+
   // ---------- carga ----------
   async function load() {
     const res = await window.api.getData();

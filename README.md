@@ -16,6 +16,8 @@ A janela abre direto nas estatísticas e só some com **F8** (mostra/esconde) ou
 
 Seus dados (configurações com a chave, histórico, meta, lineups) ficam em `%APPDATA%\Postplant`. Na primeira vez, o app copia pra lá o que estava em `config.json` e `data/` na pasta do projeto (os originais continuam onde estavam).
 
+O app fica na **bandeja** (perto do relógio): clique no ícone pra mostrar/esconder; o botão direito tem *Atualizar estatísticas*, *Configurações*, *Iniciar com o Windows* (abre escondido no login) e *Sair*.
+
 Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Última partida* abre sozinha).
 
 ## O que aparece

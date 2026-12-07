@@ -15,5 +15,6 @@ contextBridge.exposeInMainWorld('api', {
   setGoal: (g) => ipcRenderer.invoke('set-goal', g),
   clearGoal: () => ipcRenderer.invoke('clear-goal'),
   onStats: (cb) => ipcRenderer.on('stats', (_e, r) => cb(r)),
+  onCommand: (cb) => ipcRenderer.on('command', (_e, c) => cb(c)),
   openExternal: (url) => ipcRenderer.send('open-external', url)
 });

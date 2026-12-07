@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, screen, session, shell } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, screen, session, shell, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Detector } = require('./detector');
@@ -46,6 +46,7 @@ const DEFAULT_CONFIG = {
 };
 
 let win = null;
+let tray = null;
 let hotkeyOk = true;
 let config = { ...DEFAULT_CONFIG };
 let detector = null;
@@ -239,6 +240,40 @@ function toggleWindow() {
   else showWindow();
 }
 
+// ---------- bandeja e iniciar com o Windows ----------
+const STARTED_HIDDEN = process.argv.includes('--hidden'); // aberto pelo Windows no login
+// em dev o Windows precisa abrir "electron.exe <pasta do projeto>"; instalado, só o .exe
+const loginItem = () => ({ path: process.execPath, args: app.isPackaged ? ['--hidden'] : [ROOT, '--hidden'] });
+const startsWithWindows = () => app.getLoginItemSettings(loginItem()).openAtLogin;
+
+function sendCommand(cmd) {
+  showWindow();
+  if (win && !win.isDestroyed()) win.webContents.send('command', cmd);
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: `Mostrar/esconder (${config.hotkey})`, click: toggleWindow },
+    { label: 'Atualizar estatísticas', click: () => sendCommand('refresh') },
+    { label: 'Configurações', click: () => sendCommand('settings') },
+    { type: 'separator' },
+    {
+      label: 'Iniciar com o Windows', type: 'checkbox', checked: startsWithWindows(),
+      click: (item) => { app.setLoginItemSettings({ ...loginItem(), openAtLogin: item.checked }); updateTrayMenu(); }
+    },
+    { type: 'separator' },
+    { label: 'Sair', click: () => app.quit() }
+  ]));
+}
+
+function createTray() {
+  tray = new Tray(path.join(ROOT, 'build', 'tray.png'));
+  tray.setToolTip('Postplant');
+  tray.on('click', toggleWindow);
+  updateTrayMenu();
+}
+
 function onDetectorChange(s) {
   lastState = s;
   if (win && !win.isDestroyed()) win.webContents.send('detector', s);
@@ -267,6 +302,7 @@ function createWindow() {
     x: workArea.x + workArea.width - width - 16,
     y: workArea.y + 16,
     frame: false,
+    icon: path.join(ROOT, 'build', 'icon.png'),
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: true,
@@ -285,7 +321,7 @@ function createWindow() {
   win.loadFile(path.join(ROOT, 'renderer', 'index.html'));
 
   win.once('ready-to-show', () => {
-    win.showInactive();
+    if (!STARTED_HIDDEN) win.showInactive();
   });
 }
 
@@ -308,6 +344,7 @@ if (!gotLock) {
       }
     );
     createWindow();
+    createTray();
 
     try {
       hotkeyOk = globalShortcut.register(config.hotkey, toggleWindow);
@@ -323,6 +360,7 @@ if (!gotLock) {
     ipcMain.handle('save-settings', (_e, p) => {
       try {
         const { accountChanged } = saveSettings(p);
+        updateTrayMenu(); // atalho pode ter mudado
         return { ok: true, accountChanged, ...loadAll() };
       } catch (e) {
         return { ok: false, error: e.message };
