@@ -33,7 +33,7 @@ Testar sem jogar: `npm run demo` (simula uma partida; ao terminar, a aba *Últim
 - As partidas ficam em `history.json` (até 500). Dos outros jogadores só guarda função, agente, rank e números, sem nome nem ID.
 - Métricas: ACS, K/D, ADR, HS%, KAST, first kills, first deaths, assistências, mortes sem troca (o assassino não morreu em até 5 s), habilidades por round.
 - **Função conta:** cada partida é comparada com quem jogou a mesma função (duelista, iniciador, controlador, sentinela). Algumas dicas só valem pra uma função (first kills pra duelista; assistências pra iniciador e controlador). Com menos de 8 jogadores pra comparar, o app afrouxa o critério (mesma função de qualquer elo, depois só o elo) e mostra contra quem comparou.
-- Quando uma partida acaba, o app busca ela (a API leva alguns minutos; tenta a cada 30 s por até 10 min) e mostra a janela. **↻** atualiza na hora.
+- Quando uma partida acaba, o app busca ela (a API leva alguns minutos; tenta a cada 30 s por até 10 min), mostra a janela e manda uma notificação do Windows com o resultado, o ACS, a meta (se tiver) e a dica principal. Clicar nela traz a janela pra frente. **↻** atualiza na hora.
 - Teste da análise: `node postgame.test.js`.
 
 ## Detecção do fim da partida

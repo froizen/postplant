@@ -125,4 +125,13 @@ const neHs = ne.rows.find((x) => x.key === 'hs');
 assert.deepStrictEqual([neHs.me, neHs.cur, neHs.next], [15, 20, 30]);
 assert.ok(ne.focus.some((t) => t.startsWith('HS%: você 15%')));
 assert.ok(ov([{ ...hn[0], others: hn[0].others.slice(0, 8) }]).nextElo.missing); // sem Diamante
+// notificação: título com resultado, meta só se a partida é depois do início dela, só a 1ª frase da dica
+const { notifyText } = require('./postgame');
+const lastN = { map: 'Bind', agent: 'Sova', kda: '20/12/5', won: true, score: '13-9', startedAt: '2031-01-02T00:00:00Z',
+  rows: [{ key: 'acs', me: 254, pos: 2 }], tips: ['Mira: HS% de 15%. Deixe a mira na cabeça.'] };
+const goalN = { label: 'HS%', unit: '%', last: 18, lastHit: false, startedAt: '2031-01-01T00:00:00Z' };
+const nt = notifyText(lastN, goalN);
+assert.strictEqual(nt.title, 'Vitória 13-9');
+assert.deepStrictEqual(nt.body.split('\n'), ['Bind · Sova · K/D/A 20/12/5 · ACS 254 (2º do lobby)', 'Meta HS%: 18% ✗ não bateu', 'Mira: HS% de 15%.']);
+assert.strictEqual(notifyText(lastN, { ...goalN, startedAt: '2031-02-01T00:00:00Z' }).body.split('\n').length, 2);
 console.log('ok');

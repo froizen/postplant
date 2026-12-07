@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, Menu, screen, session, shell, Tray } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, Notification, screen, session, shell, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Detector } = require('./detector');
@@ -122,6 +122,11 @@ function pollPostgame(tries = 20) {
     const res = await getStats();
     if (win && !win.isDestroyed()) win.webContents.send('stats', { ...res, justFinished: true });
     showWindow();
+    if (res.ok && Notification.isSupported()) {
+      const n = new Notification({ ...postgame.notifyText(res.last, res.goal), icon: path.join(ROOT, 'build', 'icon.png') });
+      n.on('click', () => { showWindow(); win.focus(); });
+      n.show();
+    }
   }, isDemoRun() ? 5000 : 30000);
 }
 
@@ -330,6 +335,9 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => showWindow());
+
+  // Windows só mostra notificação de app com ID; em dev o ID é o próprio electron.exe
+  app.setAppUserModelId(app.isPackaged ? 'com.postplant.app' : process.execPath);
 
   app.whenReady().then(() => {
     const { cfg } = loadConfig();

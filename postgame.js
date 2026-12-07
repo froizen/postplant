@@ -985,4 +985,21 @@ function analyze(match, riotId, context) {
   };
 }
 
-module.exports = { fetchMatches, fetchLastMatch, fetchMapsData, deathMaps, duels, economy, suggestGoal, validateGoal, goalProgress, goalOptions, analyze, overview, trends, breakdown, highlights, summarize, mergeHistory, loadHistory, saveHistory, playerStats, tierName, ROLE_OF };
+// Texto da notificação do Windows quando uma partida nova é analisada
+function notifyText(last, goal) {
+  const acs = last.rows.find((r) => r.key === 'acs');
+  const lines = [`${last.map} · ${last.agent} · K/D/A ${last.kda}${acs ? ` · ACS ${acs.me} (${acs.pos}º do lobby)` : ''}`];
+  if (goal && goal.lastHit !== null && Date.parse(last.startedAt) >= Date.parse(goal.startedAt)) {
+    lines.push(`Meta ${goal.label}: ${goal.last}${goal.unit} ${goal.lastHit ? '✓ bateu' : '✗ não bateu'}`);
+  }
+  const tip = last.tips[0];
+  if (tip) {
+    const first = tip.split(/(?<=\.) /)[0]; // só a primeira frase
+    lines.push(first.length > 110 ? first.slice(0, 109) + '…' : first);
+  } else {
+    lines.push('Nada abaixo da média nessa partida.');
+  }
+  return { title: `${last.won ? 'Vitória' : 'Derrota'} ${last.score}`, body: lines.join('\n') };
+}
+
+module.exports = { notifyText, fetchMatches, fetchLastMatch, fetchMapsData, deathMaps, duels, economy, suggestGoal, validateGoal, goalProgress, goalOptions, analyze, overview, trends, breakdown, highlights, summarize, mergeHistory, loadHistory, saveHistory, playerStats, tierName, ROLE_OF };
